@@ -1,0 +1,70 @@
+name: Build Dawn of Legends 3D Native APK
+
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-native-apk:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout Source Code
+        uses: actions/checkout@v4
+
+      - name: Set up Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Set up Gradle 8.7
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.7'
+
+      - name: Detect Project Directory & Build Signed Native APK
+        run: |
+          if [ -f "dawn-of-legends-native-apk/settings.gradle" ]; then
+            PROJ_DIR="dawn-of-legends-native-apk"
+          else
+            PROJ_DIR="."
+          fi
+          echo "Building Native Android 3D project in: $PROJ_DIR"
+          cd "$PROJ_DIR"
+          keytool -genkeypair -v \
+            -keystore release.jks \
+            -storetype PKCS12 \
+            -keyalg RSA \
+            -keysize 2048 \
+            -validity 10000 \
+            -alias dawnkey \
+            -storepass dawnoflegends3d \
+            -keypass dawnoflegends3d \
+            -dname "CN=Hendro Atmoko, OU=DawnOfLegends3D, O=Hendro Atmoko, L=Indonesia, C=ID"
+          gradle assembleRelease --no-daemon
+          cp app/build/outputs/apk/release/app-release.apk "$GITHUB_WORKSPACE/DawnOfLegends3D-Native.apk"
+          ls -lh "$GITHUB_WORKSPACE/DawnOfLegends3D-Native.apk"
+
+      - name: Upload Native APK Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: DawnOfLegends3D-Native-APK
+          path: DawnOfLegends3D-Native.apk
+          retention-days: 90
+
+      - name: Publish Direct Download Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v2.0.0-native
+          name: Dawn of Legends 3D — Native 3D Engine (APK v2.0.0)
+          body: |
+            **Dawn of Legends 3D — 100% Native Android OpenGL ES 3D APK (Tanpa WebView!)**
+            - **Pembuat Game:** Hendro Atmoko
+            - **Ringan, Adem & Offline:** 100% OpenGL ES 2.0 Native + Multi-Touch HUD + 17 TTS Voice & 5 Portrait 3D tertanam langsung di APK + tombol mode **Adem (45 FPS) / 60 FPS**.
+            - Unduh langsung file **`DawnOfLegends3D-Native.apk`** di bawah lalu install di HP Android Anda.
+          files: DawnOfLegends3D-Native.apk
