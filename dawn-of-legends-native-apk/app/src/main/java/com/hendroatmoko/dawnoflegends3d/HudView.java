@@ -62,6 +62,7 @@ public final class HudView extends View {
     private int joyPtr = -1;
     private int atkPtr = -1;
     private int aimPtr = -1;
+    private int mapPtr = -1;
     private float aimStartX, aimStartY;
 
     // Announcer Banner State
@@ -314,6 +315,16 @@ public final class HudView extends View {
             float rad = (1f + (1f - pm.life / 3.5f) * 8f) * dp;
             c.drawCircle(mx, my, rad, pStroke);
         }
+
+        // Live Camera Viewport Box on Minimap (moves smoothly when dragging minimap!)
+        float camMx = ox + ((world.camFocusX + GameDefs.MAP_HALF) / (GameDefs.MAP_HALF * 2f)) * sz;
+        float camMy = oy + ((world.camFocusZ + GameDefs.MAP_HALF) / (GameDefs.MAP_HALF * 2f)) * sz;
+        float vw = sz * 0.24f, vh = sz * 0.16f;
+        float left = Math.max(ox + 2, Math.min(ox + sz - vw - 2, camMx - vw * 0.5f));
+        float top = Math.max(oy + 2, Math.min(oy + sz - vh - 2, camMy - vh * 0.5f));
+        pStroke.setColor(world.mapPanActive ? 0xFFFDE047 : 0xEEFFFFFF);
+        pStroke.setStrokeWidth((world.mapPanActive ? 2.0f : 1.3f) * dp);
+        c.drawRect(left, top, left + vw, top + vh, pStroke);
     }
 
     private void drawShopAndQuickBuy(Canvas c) {
@@ -595,6 +606,14 @@ public final class HudView extends View {
         if (act == MotionEvent.ACTION_DOWN || act == MotionEvent.ACTION_POINTER_DOWN) {
             float x = ev.getX(idx), y = ev.getY(idx);
 
+            // 0) Drag-to-Pan Minimap Camera (Just like Mobile Legends!)
+            if (rMinimap.contains(x, y)) {
+                mapPtr = pid;
+                world.mapPanActive = true;
+                updateMapPan(x, y);
+                return true;
+            }
+
             // 1) Top Bar & Pings & Shop
             if (rShopBtn.contains(x, y)) { actions.onOpenShop(); return true; }
             if (rQuickBuy.contains(x, y)) {
@@ -676,7 +695,9 @@ public final class HudView extends View {
             for (int i = 0; i < ev.getPointerCount(); i++) {
                 int id = ev.getPointerId(i);
                 float x = ev.getX(i), y = ev.getY(i);
-                if (id == joyPtr) {
+                if (id == mapPtr) {
+                    updateMapPan(x, y);
+                } else if (id == joyPtr) {
                     updateJoy(x, y);
                 } else if (id == aimPtr && world.aimActive) {
                     float dx = x - aimStartX, dy = y - aimStartY;
@@ -688,6 +709,9 @@ public final class HudView extends View {
             }
             return true;
         } else if (act == MotionEvent.ACTION_UP || act == MotionEvent.ACTION_POINTER_UP || act == MotionEvent.ACTION_CANCEL) {
+            if (pid == mapPtr || act == MotionEvent.ACTION_CANCEL) {
+                mapPtr = -1; world.mapPanActive = false;
+            }
             if (pid == joyPtr || act == MotionEvent.ACTION_CANCEL) {
                 joyPtr = -1; world.joyX = 0; world.joyZ = 0; knobX = joyCx; knobY = joyCy;
             }
@@ -706,6 +730,13 @@ public final class HudView extends View {
             return true;
         }
         return true;
+    }
+
+    private void updateMapPan(float x, float y) {
+        float fx = Math.max(0f, Math.min(1f, (x - rMinimap.left) / Math.max(1f, rMinimap.width())));
+        float fz = Math.max(0f, Math.min(1f, (y - rMinimap.top) / Math.max(1f, rMinimap.height())));
+        world.mapPanX = (fx * 2f - 1f) * GameDefs.MAP_HALF;
+        world.mapPanZ = (fz * 2f - 1f) * GameDefs.MAP_HALF;
     }
 
     private void updateJoy(float x, float y) {

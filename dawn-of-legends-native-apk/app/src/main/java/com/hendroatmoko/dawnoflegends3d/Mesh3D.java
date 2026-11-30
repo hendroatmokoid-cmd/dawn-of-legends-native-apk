@@ -9,7 +9,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * Ultra-Lightweight OpenGL ES 2.0 3D Mesh Library & Shader Program.
+ * Ultra-Lightweight OpenGL ES 2.0 3D Mesh Library & Stylized AAA Rim+Specular Shader.
  * Zero per-frame allocations -> cool phone & rock-solid 60 FPS!
  */
 public final class Mesh3D {
@@ -29,7 +29,7 @@ public final class Mesh3D {
         this.normalBuf.put(norms).position(0);
     }
 
-    /* ==================== GLSL SHADER PROGRAM ==================== */
+    /* ==================== STYLIZED MOBA RIM + SPECULAR SHADER ==================== */
     public static final class Shader3D {
         private static final String VS =
                 "uniform mat4 uMVP;" +
@@ -37,7 +37,10 @@ public final class Mesh3D {
                 "attribute vec3 aPos;" +
                 "attribute vec3 aNorm;" +
                 "varying vec3 vNorm;" +
+                "varying vec3 vWorldPos;" +
                 "void main(){" +
+                "  vec4 wp = uModel * vec4(aPos, 1.0);" +
+                "  vWorldPos = wp.xyz;" +
                 "  vNorm = normalize(mat3(uModel) * aNorm);" +
                 "  gl_Position = uMVP * vec4(aPos, 1.0);" +
                 "}";
@@ -46,17 +49,25 @@ public final class Mesh3D {
                 "precision mediump float;" +
                 "uniform vec4 uColor;" +
                 "uniform float uEmissive;" +
+                "uniform vec3 uCamPos;" +
                 "varying vec3 vNorm;" +
+                "varying vec3 vWorldPos;" +
                 "void main(){" +
-                "  vec3 lightDir = normalize(vec3(0.45, 0.85, 0.42));" +
-                "  float ndl = max(dot(normalize(vNorm), lightDir), 0.0);" +
-                "  float hemi = 0.46 + 0.54 * (vNorm.y * 0.5 + 0.5);" +
-                "  float shade = mix(0.42 * hemi + 0.72 * ndl, 1.18, uEmissive);" +
-                "  gl_FragColor = vec4(uColor.rgb * shade, uColor.a);" +
+                "  vec3 N = normalize(vNorm);" +
+                "  vec3 L = normalize(vec3(0.45, 0.86, 0.42));" +
+                "  vec3 V = normalize(uCamPos - vWorldPos);" +
+                "  vec3 H = normalize(L + V);" +
+                "  float ndl = max(dot(N, L), 0.0);" +
+                "  float hemi = 0.44 + 0.56 * (N.y * 0.5 + 0.5);" +
+                "  float spec = pow(max(dot(N, H), 0.0), 18.0) * 0.28;" +
+                "  float rim = pow(1.0 - max(dot(N, V), 0.0), 2.6) * 0.26;" +
+                "  vec3 lit = uColor.rgb * (0.40 * hemi + 0.74 * ndl) + vec3(spec) + mix(uColor.rgb, vec3(0.75, 0.90, 1.0), 0.5) * rim;" +
+                "  vec3 finalRgb = mix(lit, uColor.rgb * 1.22, uEmissive);" +
+                "  gl_FragColor = vec4(finalRgb, uColor.a);" +
                 "}";
 
         public final int program;
-        public final int hMVP, hModel, hPos, hNorm, hColor, hEmissive;
+        public final int hMVP, hModel, hPos, hNorm, hColor, hEmissive, hCamPos;
 
         public Shader3D() {
             int vs = compile(GLES20.GL_VERTEX_SHADER, VS);
@@ -69,6 +80,7 @@ public final class Mesh3D {
             hModel = GLES20.glGetUniformLocation(program, "uModel");
             hColor = GLES20.glGetUniformLocation(program, "uColor");
             hEmissive = GLES20.glGetUniformLocation(program, "uEmissive");
+            hCamPos = GLES20.glGetUniformLocation(program, "uCamPos");
             hPos = GLES20.glGetAttribLocation(program, "aPos");
             hNorm = GLES20.glGetAttribLocation(program, "aNorm");
         }
@@ -80,8 +92,9 @@ public final class Mesh3D {
             return sh;
         }
 
-        public void use() {
+        public void use(float cx, float cy, float cz) {
             GLES20.glUseProgram(program);
+            GLES20.glUniform3f(hCamPos, cx, cy, cz);
             GLES20.glEnableVertexAttribArray(hPos);
             GLES20.glEnableVertexAttribArray(hNorm);
         }
@@ -131,20 +144,18 @@ public final class Mesh3D {
         return new Mesh3D(va, na);
     }
 
-    /** Unit cube centered at origin [-0.5..0.5] */
     public static Mesh3D createCube() {
         List<Float> v = new ArrayList<>(), n = new ArrayList<>();
         float s = 0.5f;
-        addQuad(v, n, -s, -s, s, s, -s, s, s, s, s, -s, s, s);       // Front
-        addQuad(v, n, s, -s, -s, -s, -s, -s, -s, s, -s, s, s, -s);   // Back
-        addQuad(v, n, -s, -s, -s, -s, -s, s, -s, s, s, -s, s, -s);   // Left
-        addQuad(v, n, s, -s, s, s, -s, -s, s, s, -s, s, s, s);       // Right
-        addQuad(v, n, -s, s, s, s, s, s, s, s, -s, -s, s, -s);       // Top
-        addQuad(v, n, -s, -s, -s, s, -s, -s, s, -s, s, -s, -s, s);   // Bottom
+        addQuad(v, n, -s, -s, s, s, -s, s, s, s, s, -s, s, s);
+        addQuad(v, n, s, -s, -s, -s, -s, -s, -s, s, -s, s, s, -s);
+        addQuad(v, n, -s, -s, -s, -s, -s, s, -s, s, s, -s, s, -s);
+        addQuad(v, n, s, -s, s, s, -s, -s, s, s, -s, s, s, s);
+        addQuad(v, n, -s, s, s, s, s, s, s, s, -s, -s, s, -s);
+        addQuad(v, n, -s, -s, -s, s, -s, -s, s, -s, s, -s, -s, s);
         return finish(v, n);
     }
 
-    /** Horizontal plane on XZ centered at origin [-0.5..0.5], Y=0 */
     public static Mesh3D createPlane() {
         List<Float> v = new ArrayList<>(), n = new ArrayList<>();
         float s = 0.5f;
@@ -152,7 +163,16 @@ public final class Mesh3D {
         return finish(v, n);
     }
 
-    /** Unit cylinder height 1 [-0.5..0.5], radius 0.5 */
+    public static Mesh3D createDisc(int segs) {
+        List<Float> v = new ArrayList<>(), n = new ArrayList<>();
+        for (int i = 0; i < segs; i++) {
+            double a0 = (i * 2.0 * Math.PI) / segs;
+            double a1 = ((i + 1) * 2.0 * Math.PI) / segs;
+            addTri(v, n, 0, 0, 0, (float) Math.cos(a1), 0, (float) Math.sin(a1), (float) Math.cos(a0), 0, (float) Math.sin(a0));
+        }
+        return finish(v, n);
+    }
+
     public static Mesh3D createCylinder(int segs, float topRatio) {
         List<Float> v = new ArrayList<>(), n = new ArrayList<>();
         float rBot = 0.5f, rTop = 0.5f * topRatio;
@@ -166,15 +186,12 @@ public final class Mesh3D {
                     c1 * rBot, -0.5f, s1 * rBot,
                     c1 * rTop, 0.5f, s1 * rTop,
                     c0 * rTop, 0.5f, s0 * rTop);
-            if (rTop > 0.01f) {
-                addTri(v, n, 0, 0.5f, 0, c1 * rTop, 0.5f, s1 * rTop, c0 * rTop, 0.5f, s0 * rTop);
-            }
+            if (rTop > 0.01f) addTri(v, n, 0, 0.5f, 0, c1 * rTop, 0.5f, s1 * rTop, c0 * rTop, 0.5f, s0 * rTop);
             addTri(v, n, 0, -0.5f, 0, c0 * rBot, -0.5f, s0 * rBot, c1 * rBot, -0.5f, s1 * rBot);
         }
         return finish(v, n);
     }
 
-    /** Unit cone height 1 [-0.5..0.5], base radius 0.5 */
     public static Mesh3D createCone(int segs) {
         List<Float> v = new ArrayList<>(), n = new ArrayList<>();
         float r = 0.5f;
@@ -189,7 +206,6 @@ public final class Mesh3D {
         return finish(v, n);
     }
 
-    /** Unit octahedron radius 0.5 (crystals, gems, cores, rocks) */
     public static Mesh3D createOctahedron() {
         List<Float> v = new ArrayList<>(), n = new ArrayList<>();
         float r = 0.5f;
@@ -202,7 +218,6 @@ public final class Mesh3D {
         return finish(v, n);
     }
 
-    /** Low-poly stylized sphere radius 0.5 */
     public static Mesh3D createSphere(int stacks, int slices) {
         List<Float> v = new ArrayList<>(), n = new ArrayList<>();
         float r = 0.5f;
@@ -216,17 +231,12 @@ public final class Mesh3D {
                 double t1 = 2.0 * Math.PI * (j + 1) / slices;
                 float c0 = (float) Math.cos(t0), s0 = (float) Math.sin(t0);
                 float c1 = (float) Math.cos(t1), s1 = (float) Math.sin(t1);
-                addQuad(v, n,
-                        c0 * r0, y0, s0 * r0,
-                        c1 * r0, y0, s1 * r0,
-                        c1 * r1, y1, s1 * r1,
-                        c0 * r1, y1, s0 * r1);
+                addQuad(v, n, c0 * r0, y0, s0 * r0, c1 * r0, y0, s1 * r0, c1 * r1, y1, s1 * r1, c0 * r1, y1, s0 * r1);
             }
         }
         return finish(v, n);
     }
 
-    /** Flat horizontal Ring / Slash Arc on XZ plane, outer radius 1.0 */
     public static Mesh3D createRing(int segs, float innerR, float startAngle, float sweepAngle) {
         List<Float> v = new ArrayList<>(), n = new ArrayList<>();
         for (int i = 0; i < segs; i++) {
@@ -234,11 +244,7 @@ public final class Mesh3D {
             double a1 = startAngle + (sweepAngle * (i + 1)) / segs;
             float c0 = (float) Math.cos(a0), s0 = (float) Math.sin(a0);
             float c1 = (float) Math.cos(a1), s1 = (float) Math.sin(a1);
-            addQuad(v, n,
-                    c0 * innerR, 0, s0 * innerR,
-                    c0, 0, s0,
-                    c1, 0, s1,
-                    c1 * innerR, 0, s1 * innerR);
+            addQuad(v, n, c0 * innerR, 0, s0 * innerR, c0, 0, s0, c1, 0, s1, c1 * innerR, 0, s1 * innerR);
         }
         return finish(v, n);
     }

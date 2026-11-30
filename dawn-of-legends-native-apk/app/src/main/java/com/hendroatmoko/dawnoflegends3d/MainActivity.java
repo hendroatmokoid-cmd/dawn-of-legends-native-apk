@@ -18,7 +18,6 @@ import android.view.WindowInsetsController;
 import android.view.WindowManager;
 import android.widget.Button;
 import android.widget.FrameLayout;
-import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
@@ -32,16 +31,18 @@ import java.util.Map;
  * Dawn of Legends 3D — 100% Native Android OpenGL ES 3D MOBA (Zero WebView!)
  * Created by Hendro Atmoko
  */
-public final class MainActivity extends Activity implements GameWorld.MatchListener, HudView.HudActions {
+public final class MainActivity extends Activity implements GameWorld.MatchListener, HudView.HudActions, LobbyUiManager.Callbacks {
 
     private GLSurfaceView glView;
     private HudView hudView;
     private SoundEngine sound;
+    private PlayerProfile profile;
     private GameWorld world;
+    private LobbyUiManager lobbyUi;
 
-    private FrameLayout modalHero, modalShop, modalResult;
-    private LinearLayout heroCardRow, shopItemsContainer, equipSlotsRow;
-    private TextView shopGoldLabel, resTitle, resMvp, resSub, resKda, resTurrets, resGold;
+    private FrameLayout modalShop;
+    private LinearLayout shopItemsContainer, equipSlotsRow;
+    private TextView shopGoldLabel;
     private final Map<String, Bitmap> heroBitmaps = new HashMap<>();
     private long lastBackMs = 0L;
 
@@ -58,8 +59,9 @@ public final class MainActivity extends Activity implements GameWorld.MatchListe
             getWindow().setAttributes(lp);
         }
 
+        profile = new PlayerProfile(this);
         sound = new SoundEngine(this);
-        world = new GameWorld(sound, this);
+        world = new GameWorld(sound, profile, this);
         loadHeroBitmaps();
 
         FrameLayout root = new FrameLayout(this);
@@ -76,20 +78,17 @@ public final class MainActivity extends Activity implements GameWorld.MatchListe
         root.addView(glView, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         root.addView(hudView, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
-        // 2) Native Modals: Hero Select, Equipment Shop, Victory/Defeat
-        modalHero = buildHeroSelectModal();
-        modalShop = buildShopModal();
-        modalResult = buildResultModal();
-        modalShop.setVisibility(View.GONE);
-        modalResult.setVisibility(View.GONE);
+        // 2) Complete MLBB-style Home, Hero, Emblem, Toko, Profil, Reward, Lobby & Post-Match Analysis UI
+        lobbyUi = new LobbyUiManager(this, world, profile, sound, heroBitmaps, this);
+        lobbyUi.attachTo(root);
 
-        root.addView(modalHero, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        // 3) In-Match Equipment Shop Modal
+        modalShop = buildInMatchShopModal();
+        modalShop.setVisibility(View.GONE);
         root.addView(modalShop, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-        root.addView(modalResult, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
         setContentView(root);
         applyImmersiveFullscreen();
-        refreshHeroCards();
     }
 
     private void loadHeroBitmaps() {
@@ -99,7 +98,7 @@ public final class MainActivity extends Activity implements GameWorld.MatchListe
                 if (raw != null) {
                     int crop = Math.min(raw.getWidth(), (int) (raw.getHeight() * 0.70f));
                     Bitmap sq = Bitmap.createBitmap(raw, (raw.getWidth() - crop) / 2, (int) (raw.getHeight() * 0.03f), crop, crop);
-                    heroBitmaps.put(id, Bitmap.createScaledBitmap(sq, 220, 220, true));
+                    heroBitmaps.put(id, Bitmap.createScaledBitmap(sq, 240, 240, true));
                     raw.recycle();
                 }
             } catch (Exception ignored) {
@@ -107,90 +106,8 @@ public final class MainActivity extends Activity implements GameWorld.MatchListe
         }
     }
 
-    /* ==================== HERO SELECT MODAL ==================== */
-    private FrameLayout buildHeroSelectModal() {
-        FrameLayout backdrop = new FrameLayout(this);
-        backdrop.setBackgroundColor(0xE8060B16);
-        backdrop.setClickable(true);
-
-        LinearLayout card = new LinearLayout(this);
-        card.setOrientation(LinearLayout.VERTICAL);
-        card.setPadding(dp(14), dp(10), dp(14), dp(10));
-        card.setBackground(roundBox(0xFF0E182D, 0xFFEAB308, 14, 2));
-        FrameLayout.LayoutParams clp = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
-        clp.setMargins(dp(18), dp(12), dp(18), dp(12));
-        backdrop.addView(card, clp);
-
-        LinearLayout head = new LinearLayout(this);
-        head.setGravity(Gravity.CENTER_VERTICAL);
-        TextView title = new TextView(this);
-        title.setText("DAWN OF LEGENDS 3D — Pilih Hero");
-        title.setTextColor(0xFFFEF08A); title.setTextSize(17); title.setTypeface(Typeface.SERIF, Typeface.BOLD);
-        TextView credit = new TextView(this);
-        credit.setText("by Hendro Atmoko  ·  Native 3D Engine");
-        credit.setTextColor(0xFF7DD3FC); credit.setTextSize(11); credit.setTypeface(null, Typeface.BOLD);
-        head.addView(title, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        head.addView(credit);
-        card.addView(head);
-
-        ScrollView sv = new ScrollView(this);
-        heroCardRow = new LinearLayout(this);
-        heroCardRow.setOrientation(LinearLayout.HORIZONTAL);
-        heroCardRow.setPadding(0, dp(8), 0, dp(8));
-        sv.addView(heroCardRow);
-        card.addView(sv, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
-
-        Button playBtn = new Button(this);
-        playBtn.setText("MASUK KE LAND OF DAWN");
-        playBtn.setTextColor(Color.WHITE);
-        playBtn.setTextSize(15);
-        playBtn.setTypeface(Typeface.SERIF, Typeface.BOLD);
-        playBtn.setBackground(gradBtn(0xFF0284C7, 0xFF1E3A8A, 0xFFFEF08A));
-        playBtn.setOnClickListener(v -> {
-            modalHero.setVisibility(View.GONE);
-            modalResult.setVisibility(View.GONE);
-            world.startMatch(world.selectedHeroId);
-        });
-        card.addView(playBtn, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(42)));
-        return backdrop;
-    }
-
-    private void refreshHeroCards() {
-        heroCardRow.removeAllViews();
-        for (String id : GameDefs.HERO_IDS) {
-            GameDefs.HeroDef h = GameDefs.HEROES.get(id);
-            boolean sel = id.equals(world.selectedHeroId);
-            LinearLayout item = new LinearLayout(this);
-            item.setOrientation(LinearLayout.VERTICAL);
-            item.setPadding(dp(7), dp(7), dp(7), dp(7));
-            item.setBackground(roundBox(sel ? 0xFF1F345C : 0xFF111B30, sel ? 0xFFFEF08A : 0x6694A3B8, 10, sel ? 2 : 1));
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-            lp.setMargins(dp(4), 0, dp(4), 0);
-
-            ImageView iv = new ImageView(this);
-            iv.setScaleType(ImageView.ScaleType.CENTER_CROP);
-            Bitmap bm = heroBitmaps.get(id);
-            if (bm != null) iv.setImageBitmap(bm);
-            item.addView(iv, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(84)));
-
-            TextView nm = new TextView(this);
-            nm.setText(h.name + "  [" + h.role + "]");
-            nm.setTextColor(0xFFFEF08A); nm.setTextSize(12); nm.setTypeface(Typeface.SERIF, Typeface.BOLD);
-            nm.setPadding(0, dp(5), 0, dp(2));
-            item.addView(nm);
-
-            TextView sk = new TextView(this);
-            sk.setText("S1: " + h.skills[0].name + "\nS2: " + h.skills[1].name + "\nUlt: " + h.skills[2].name);
-            sk.setTextColor(0xFFCBD5E1); sk.setTextSize(9.5f);
-            item.addView(sk);
-
-            item.setOnClickListener(v -> { world.selectedHeroId = id; refreshHeroCards(); });
-            heroCardRow.addView(item, lp);
-        }
-    }
-
-    /* ==================== EQUIPMENT SHOP MODAL ==================== */
-    private FrameLayout buildShopModal() {
+    /* ==================== IN-MATCH EQUIPMENT SHOP MODAL ==================== */
+    private FrameLayout buildInMatchShopModal() {
         FrameLayout backdrop = new FrameLayout(this);
         backdrop.setBackgroundColor(0xE0060B16);
         backdrop.setClickable(true);
@@ -293,72 +210,13 @@ public final class MainActivity extends Activity implements GameWorld.MatchListe
         }
     }
 
-    /* ==================== VICTORY / DEFEAT MODAL ==================== */
-    private FrameLayout buildResultModal() {
-        FrameLayout backdrop = new FrameLayout(this);
-        backdrop.setBackgroundColor(0xEA060B16);
-        backdrop.setClickable(true);
-
-        LinearLayout card = new LinearLayout(this);
-        card.setOrientation(LinearLayout.VERTICAL);
-        card.setGravity(Gravity.CENTER_HORIZONTAL);
-        card.setPadding(dp(20), dp(16), dp(20), dp(16));
-        card.setBackground(roundBox(0xFF121F3B, 0xFFFEF08A, 16, 2));
-        FrameLayout.LayoutParams clp = new FrameLayout.LayoutParams(dp(420), ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER);
-        backdrop.addView(card, clp);
-
-        resTitle = new TextView(this);
-        resTitle.setTextSize(30); resTitle.setTypeface(Typeface.SERIF, Typeface.BOLD);
-        resMvp = new TextView(this);
-        resMvp.setText("MVP PERTANDINGAN"); resMvp.setTextColor(0xFF0F172A); resMvp.setTextSize(11); resMvp.setTypeface(null, Typeface.BOLD);
-        resMvp.setBackground(roundBox(0xFFFACC15, 0xFFFEF08A, 12, 1));
-        resMvp.setPadding(dp(12), dp(3), dp(12), dp(3));
-        resSub = new TextView(this);
-        resSub.setTextColor(0xFFCBD5E1); resSub.setTextSize(12); resSub.setGravity(Gravity.CENTER);
-        resSub.setPadding(0, dp(8), 0, dp(10));
-
-        LinearLayout stats = new LinearLayout(this);
-        resKda = makeStatBox(stats, "K / D / A");
-        resTurrets = makeStatBox(stats, "Turret Hancur");
-        resGold = makeStatBox(stats, "Total Emas");
-
-        LinearLayout btns = new LinearLayout(this);
-        btns.setPadding(0, dp(12), 0, 0);
-        Button rematch = new Button(this);
-        rematch.setText("MAIN LAGI"); rematch.setTextColor(Color.WHITE); rematch.setTypeface(Typeface.SERIF, Typeface.BOLD);
-        rematch.setBackground(gradBtn(0xFF0284C7, 0xFF1E3A8A, 0xFFFEF08A));
-        rematch.setOnClickListener(v -> { modalResult.setVisibility(View.GONE); world.startMatch(world.selectedHeroId); });
-
-        Button chHero = new Button(this);
-        chHero.setText("GANTI HERO"); chHero.setTextColor(Color.WHITE); chHero.setTypeface(null, Typeface.BOLD);
-        chHero.setBackground(roundBox(0xFF1E293B, 0xFFEAB308, 10, 1));
-        chHero.setOnClickListener(v -> { modalResult.setVisibility(View.GONE); refreshHeroCards(); modalHero.setVisibility(View.VISIBLE); });
-
-        LinearLayout.LayoutParams b1 = new LinearLayout.LayoutParams(0, dp(40), 1.3f); b1.rightMargin = dp(8);
-        LinearLayout.LayoutParams b2 = new LinearLayout.LayoutParams(0, dp(40), 1f);
-        btns.addView(rematch, b1); btns.addView(chHero, b2);
-
-        card.addView(resTitle); card.addView(resMvp); card.addView(resSub);
-        card.addView(stats, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-        card.addView(btns, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-        return backdrop;
-    }
-
-    private TextView makeStatBox(LinearLayout parent, String label) {
-        LinearLayout box = new LinearLayout(this);
-        box.setOrientation(LinearLayout.VERTICAL); box.setGravity(Gravity.CENTER);
-        box.setPadding(dp(6), dp(6), dp(6), dp(6));
-        box.setBackground(roundBox(0xFF070C16, 0x66EAB308, 9, 1));
-        TextView lb = new TextView(this); lb.setText(label); lb.setTextColor(0xFF94A3B8); lb.setTextSize(9.5f);
-        TextView val = new TextView(this); val.setTextColor(0xFFFEF08A); val.setTextSize(17); val.setTypeface(Typeface.SERIF, Typeface.BOLD);
-        box.addView(lb); box.addView(val);
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-        lp.setMargins(dp(4), 0, dp(4), 0);
-        parent.addView(box, lp);
-        return val;
-    }
-
     /* ==================== CALLBACKS ==================== */
+    @Override
+    public void onStartMatch(String heroId) {
+        modalShop.setVisibility(View.GONE);
+        world.startMatch(heroId);
+    }
+
     @Override
     public void onAnnounce(String title, String sub, boolean isBlue) {
         runOnUiThread(() -> hudView.showBanner(title, sub, isBlue));
@@ -367,18 +225,8 @@ public final class MainActivity extends Activity implements GameWorld.MatchListe
     @Override
     public void onMatchEnd(boolean isVictory) {
         runOnUiThread(() -> {
-            resTitle.setText(isVictory ? "VICTORY!" : "DEFEAT");
-            resTitle.setTextColor(isVictory ? 0xFFFEF08A : 0xFFF87171);
-            resMvp.setVisibility(isVictory ? View.VISIBLE : View.GONE);
-            resSub.setText(isVictory ? "Base Crystal Merah hancur! Tim Biru menguasai Land of Dawn!"
-                    : "Base Crystal Biru runtuh. Susun build baru & balas kekalahan!");
-            if (world.player != null) {
-                resKda.setText(world.player.kills + " / " + world.player.deaths + " / " + world.player.assists);
-            }
-            resTurrets.setText(String.valueOf(world.turretsDestroyed));
-            resGold.setText(String.valueOf((int) world.totalGoldEarned));
             modalShop.setVisibility(View.GONE);
-            modalResult.setVisibility(View.VISIBLE);
+            lobbyUi.showPostMatchAnalysis(isVictory);
         });
     }
 
@@ -394,7 +242,7 @@ public final class MainActivity extends Activity implements GameWorld.MatchListe
 
     @Override
     public void onOpenHeroMenu() {
-        runOnUiThread(() -> { refreshHeroCards(); modalHero.setVisibility(View.VISIBLE); });
+        runOnUiThread(() -> lobbyUi.showHome());
     }
 
     /* ==================== HELPERS & LIFECYCLE ==================== */
@@ -460,7 +308,16 @@ public final class MainActivity extends Activity implements GameWorld.MatchListe
     @SuppressWarnings("deprecation")
     public void onBackPressed() {
         if (modalShop.getVisibility() == View.VISIBLE) { modalShop.setVisibility(View.GONE); return; }
-        if (world.running && modalHero.getVisibility() == View.VISIBLE) { modalHero.setVisibility(View.GONE); return; }
+        if (lobbyUi != null && lobbyUi.handleBack()) return;
+        if (world.running) {
+            long now = System.currentTimeMillis();
+            if (now - lastBackMs < 2000L) lobbyUi.showHome();
+            else {
+                lastBackMs = now;
+                Toast.makeText(this, "Tekan Back sekali lagi untuk kembali ke Home", Toast.LENGTH_SHORT).show();
+            }
+            return;
+        }
         long now = System.currentTimeMillis();
         if (now - lastBackMs < 2000L) super.onBackPressed();
         else {

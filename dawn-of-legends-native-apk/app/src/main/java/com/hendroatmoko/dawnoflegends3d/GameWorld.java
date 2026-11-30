@@ -57,6 +57,10 @@ public final class GameWorld {
         public float gold = 300;
         public final List<String> items = new ArrayList<>();
         public int kills, deaths, assists, streak, multiKill;
+        public float damageDealt, damageTaken, turretDamage, totalGoldEarnedHero = 300f;
+        public float ratingScore = 6.5f;
+        public String medalLabel = "SILVER";
+        public boolean isMvp = false;
         public float multiTimer, respawnTimer;
         public float atkCd, regenTimer, regenCd, flickerCd, buffTimer, moonArrowTimer;
         public final float[] skCds = {0, 0, 0};
@@ -121,10 +125,13 @@ public final class GameWorld {
 
     private final SoundEngine sound;
     private final MatchListener listener;
+    public final PlayerProfile profile;
     private int nextUid = 1;
 
     public volatile boolean running = false;
     public volatile boolean ended = false;
+    public volatile boolean lastVictory = false;
+    public int[] lastRewards = {0, 0, 0, 0}; // bp, exp, dia, dust
     public String selectedHeroId = "valen";
     public float time = 0;
     public int blueScore = 0, redScore = 0;
@@ -151,7 +158,7 @@ public final class GameWorld {
     private float waveTimer = 2.5f;
     private float fountainCdBlue = 0, fountainCdRed = 0;
 
-    // Live Input State (written by HudView on UI thread, read by Simulation on GL thread)
+    // Live Input & Minimap Camera Panning State
     public volatile float joyX = 0, joyZ = 0;
     public volatile boolean atkHold = false;
     public volatile String targetPriority = "auto";
@@ -159,11 +166,15 @@ public final class GameWorld {
     public volatile int aimSkillIdx = -1;
     public volatile float aimRotY = 0;
     public volatile boolean aimDragged = false;
+    public volatile boolean mapPanActive = false;
+    public volatile float mapPanX = 0, mapPanZ = 0;
+    public volatile float camFocusX = -38f, camFocusZ = 38f;
     public volatile int zoomPreset = 0; // 0 normal, 1 wide, 2 close
     public volatile boolean powerSaveMode = false; // false = 60fps, true = 45fps cool mode
 
-    public GameWorld(SoundEngine sound, MatchListener listener) {
+    public GameWorld(SoundEngine sound, PlayerProfile profile, MatchListener listener) {
         this.sound = sound;
+        this.profile = profile;
         this.listener = listener;
         buildArenaStaticData();
     }
@@ -267,6 +278,22 @@ public final class GameWorld {
         h.atk = d.atk; h.mag = d.mag; h.armor = d.armor;
         h.spd = d.spd; h.range = d.range; h.atkSpd = d.atkSpd; h.lifesteal = d.lifesteal;
         h.radius = 0.72f;
+        // Apply Player's Active Emblem & 3 Talents!
+        if (isPlayer && profile != null) {
+            GameDefs.EmblemDef em = profile.getActiveEmblem();
+            if (em != null) {
+                h.maxHp += em.hp; h.hp += em.hp; h.atk += em.atk; h.mag += em.mag;
+                h.armor += em.armor; h.spd += em.spd; h.lifesteal += em.lifesteal; h.crit += em.crit;
+            }
+            String[] tids = {profile.talent0, profile.talent1, profile.talent2};
+            for (String tid : tids) {
+                GameDefs.TalentDef td = profile.getTalentById(tid);
+                if (td != null) {
+                    h.maxHp += td.hp; h.hp += td.hp; h.atk += td.atk; h.mag += td.mag;
+                    h.armor += td.armor; h.spd += td.spd; h.lifesteal += td.lifesteal; h.crit += td.crit;
+                }
+            }
+        }
         return h;
     }
 
@@ -818,6 +845,7 @@ public final class GameWorld {
     private void grantExpGold(Hero h, float exp, float gold) {
         if (h == null) return;
         h.gold += gold;
+        h.totalGoldEarnedHero += gold;
         if (h.isPlayer) totalGoldEarned += gold;
         h.exp += exp;
         while (h.exp >= h.maxExp && h.lvl < 15) {
@@ -880,6 +908,16 @@ public final class GameWorld {
         }
         int finalDmg = Math.max(5, Math.round(dmg));
         target.hp -= finalDmg;
+
+        // Track Match Analytics (Hero Damage, Damage Taken, Turret Damage!)
+        if (attacker instanceof Hero) {
+            Hero ah = (Hero) attacker;
+            if ("turret".equals(target.kind)) ah.turretDamage += finalDmg;
+            else ah.damageDealt += finalDmg;
+        }
+        if (target instanceof Hero) {
+            ((Hero) target).damageTaken += finalDmg;
+        }
 
         // Turret Aggro Switch on Hero-vs-Hero Damage inside Turret Range!
         if (attacker instanceof Hero && target instanceof Hero && !attacker.team.equals(target.team)) {
@@ -988,9 +1026,35 @@ public final class GameWorld {
         if (listener != null) listener.onAnnounce(title, sub, isBlue);
     }
 
+    private void computeMatchMedals() {
+        Hero bestBlue = null, bestRed = null;
+        for (Hero h : heroes) {
+            float kda = (h.kills * 2.2f + h.assists * 1.1f) / Math.max(1f, h.deaths + 0.6f);
+            float dmgFactor = Math.min(4.0f, (h.damageDealt + h.turretDamage * 1.3f) / 3800f);
+            float tankFactor = Math.min(2.0f, h.damageTaken / 4500f);
+            float score = Math.min(14.5f, Math.max(3.8f, 4.8f + kda * 1.25f + dmgFactor + tankFactor));
+            h.ratingScore = Math.round(score * 10f) / 10f;
+            h.isMvp = false;
+            h.medalLabel = score >= 8.8f ? "GOLD" : (score >= 6.4f ? "SILVER" : "BRONZE");
+            if ("blue".equals(h.team)) {
+                if (bestBlue == null || h.ratingScore > bestBlue.ratingScore) bestBlue = h;
+            } else {
+                if (bestRed == null || h.ratingScore > bestRed.ratingScore) bestRed = h;
+            }
+        }
+        if (bestBlue != null) { bestBlue.isMvp = true; bestBlue.medalLabel = "MVP"; }
+        if (bestRed != null) { bestRed.isMvp = true; bestRed.medalLabel = "MVP"; }
+    }
+
     private void endMatch(boolean isVictory) {
         ended = true;
         running = false;
+        lastVictory = isVictory;
+        mapPanActive = false;
+        computeMatchMedals();
+        if (profile != null && player != null) {
+            lastRewards = profile.recordMatchResult(isVictory, player.isMvp && isVictory, player.kills, turretsDestroyed);
+        }
         sound.clearVoiceQueue();
         sound.playSfx(isVictory ? "victory" : "explosion", 0.65f, 50);
         sound.enqueueVoice(isVictory ? "victory" : "defeat");
@@ -1016,6 +1080,7 @@ public final class GameWorld {
 
         for (Hero h : heroes) {
             h.gold += dt * 4.5f;
+            h.totalGoldEarnedHero += dt * 4.5f;
             if (h.isPlayer) totalGoldEarned += dt * 4.5f;
         }
 
