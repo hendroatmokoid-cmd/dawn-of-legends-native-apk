@@ -1,0 +1,49 @@
+plugins {
+    id 'com.android.application'
+}
+
+android {
+    namespace 'com.hendroatmoko.dawnoflegends3d'
+    compileSdk 34
+
+    defaultConfig {
+        applicationId "com.hendroatmoko.dawnoflegends3d"
+        minSdk 24
+        targetSdk 34
+        versionCode 2
+        versionName "2.0.0-native"
+    }
+
+    signingConfigs {
+        release {
+            def ksFile = rootProject.file("release.jks")
+            if (ksFile.exists()) {
+                storeFile ksFile
+                storePassword System.getenv("KS_PASS") ?: "dawnoflegends3d"
+                keyAlias System.getenv("KEY_ALIAS") ?: "dawnkey"
+                keyPassword System.getenv("KEY_PASS") ?: "dawnoflegends3d"
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+            shrinkResources false
+            if (rootProject.file("release.jks").exists()) {
+                signingConfig signingConfigs.release
+            }
+        }
+        debug {
+            minifyEnabled false
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
+
+dependencies {
+}
