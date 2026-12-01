@@ -13,20 +13,26 @@ import android.view.animation.DecelerateInterpolator;
 import android.view.animation.OvershootInterpolator;
 import android.widget.Button;
 import android.widget.FrameLayout;
+import android.widget.HorizontalScrollView;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import com.hendroatmoko.dawnoflegends3d.core.SpriteAtlas;
+import com.hendroatmoko.dawnoflegends3d.data.GameDatabase;
+import com.hendroatmoko.dawnoflegends3d.data.HeroData;
+
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Map;
 
 /**
- * Complete Mobile Legends-Inspired Native UI Suite:
- * Home (with live 3D Hero Showcase behind), Hero Gallery + Detail, Persiapan (Emblem & 3 Talents),
- * Toko Skin, Profil, Reward Missions, Classic Lobby, and Animated Post-Match 3v3 Score & Damage Analysis!
+ * Complete Mobile Legends-Inspired Native UI Suite (v3.0.0):
+ * - Modular Multi-Hero Gallery & Detail (supports 6 to 20+ heroes dynamically from heroes.json)
+ * - Classic Lobby Hero Select Roster with Role & Base Stats Preview
+ * - Home (with Live Animated Hero Showcase behind), Persiapan (Emblem & 3 Talents),
+ *   Toko Skin, Profil, Reward Missions & Animated Post-Match 3v3 Analysis with Real Sliced Item Icons!
  */
 public final class LobbyUiManager {
 
@@ -36,9 +42,10 @@ public final class LobbyUiManager {
 
     private final Activity act;
     private final GameWorld world;
+    private final GameDatabase db;
+    private final SpriteAtlas atlas;
     private final PlayerProfile profile;
     private final SoundEngine sound;
-    private final Map<String, Bitmap> heroBitmaps;
     private final Callbacks cb;
 
     public final FrameLayout homeScreen;
@@ -46,33 +53,30 @@ public final class LobbyUiManager {
     public final FrameLayout lobbyScreen;
     public final FrameLayout resultScreen;
 
-    // Home dynamic labels
     private TextView homeProfName, homeProfRank, homeBp, homeDia, homeDust, homeRewardBadge, homeFeatHero;
     private ImageView homeAvatarIv;
 
-    // Sub-screen dynamic container
     private TextView subTitleTv, subCurTv;
     private LinearLayout subBody;
     private String activeHeroFilter = "Semua";
     private String detailHeroId = null;
 
-    // Lobby dynamic row
-    private LinearLayout lobbyHeroRow;
-    private TextView lobbyEmblemHint;
+    private LinearLayout lobbyHeroGrid;
+    private TextView lobbyEmblemHint, lobbySelectedInfo;
 
-    // Post-Match Result & Analysis views
     private LinearLayout resultCard, analysisContent;
     private TextView resBannerTitle, resScoreTv, resRewardStrip;
     private Button tabScoreBtn, tabDamageBtn;
     private boolean showDamageTab = false;
 
-    public LobbyUiManager(Activity act, GameWorld world, PlayerProfile profile, SoundEngine sound,
-                          Map<String, Bitmap> heroBitmaps, Callbacks cb) {
+    public LobbyUiManager(Activity act, GameWorld world, GameDatabase db, SpriteAtlas atlas,
+                          PlayerProfile profile, SoundEngine sound, Callbacks cb) {
         this.act = act;
         this.world = world;
+        this.db = db;
+        this.atlas = atlas;
         this.profile = profile;
         this.sound = sound;
-        this.heroBitmaps = heroBitmaps;
         this.cb = cb;
 
         homeScreen = buildHomeScreen();
@@ -133,14 +137,12 @@ public final class LobbyUiManager {
     /* ==================== 1. HOME SCREEN (MLBB STYLE) ==================== */
     private FrameLayout buildHomeScreen() {
         FrameLayout f = new FrameLayout(act);
-        f.setBackgroundColor(0x00000000); // Transparent so live 3D Hero Showcase shines through!
+        f.setBackgroundColor(0x00000000);
 
-        // Top Bar (Profile Left + Currencies Right)
         LinearLayout topBar = new LinearLayout(act);
         topBar.setGravity(Gravity.CENTER_VERTICAL);
         topBar.setPadding(dp(14), dp(10), dp(14), dp(6));
 
-        // Top-Left Profile Pill
         LinearLayout profCard = new LinearLayout(act);
         profCard.setGravity(Gravity.CENTER_VERTICAL);
         profCard.setPadding(dp(6), dp(5), dp(14), dp(5));
@@ -162,7 +164,6 @@ public final class LobbyUiManager {
         topBar.addView(profCard);
         topBar.addView(new View(act), new LinearLayout.LayoutParams(0, 1, 1f));
 
-        // Top-Right Currency Pills (Dust, BP, Diamonds)
         LinearLayout curRow = new LinearLayout(act);
         curRow.setGravity(Gravity.CENTER_VERTICAL);
         homeDust = addCurrencyPill(curRow, 0xFFC084FC);
@@ -193,38 +194,39 @@ public final class LobbyUiManager {
 
         f.addView(leftSide, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.START | Gravity.TOP));
 
-        // Right Floating Featured Hero / Quick-Switch Panel
+        // Right Floating Featured Hero / Quick-Switch Panel (cycles all 6+ heroes!)
         LinearLayout rightPanel = new LinearLayout(act);
         rightPanel.setOrientation(LinearLayout.VERTICAL);
         rightPanel.setPadding(dp(10), dp(10), dp(10), dp(10));
         rightPanel.setBackground(roundBox(0xBF0B1426, 0x9938BDF8, 12, 1));
-        TextView rHead = mkText("HERO AKTIF", 10, 0xFF7DD3FC, true);
+        TextView rHead = mkText("HERO AKTIF (" + db.heroIds.size() + " ROLE)", 9.5f, 0xFF7DD3FC, true);
         homeFeatHero = mkText("Valen · Fighter", 13, 0xFFFEF08A, true);
-        TextView rSub = mkText("by Hendro Atmoko", 9.5f, 0xFF94A3B8, false);
+        TextView rSub = mkText("by Hendro Atmoko · v3.0", 9.5f, 0xFF94A3B8, false);
         Button swBtn = new Button(act);
-        swBtn.setText("Ganti Tampilan 3D");
+        swBtn.setText("Ganti Hero Showcase");
         swBtn.setTextColor(Color.WHITE); swBtn.setTextSize(10); swBtn.setTypeface(null, Typeface.BOLD);
         swBtn.setBackground(roundBox(0xFF1D4ED8, 0xFF7DD3FC, 8, 1));
         swBtn.setOnClickListener(v -> {
-            int cur = 0;
-            for (int i = 0; i < GameDefs.HERO_IDS.length; i++) if (GameDefs.HERO_IDS[i].equals(world.selectedHeroId)) cur = i;
-            world.selectedHeroId = GameDefs.HERO_IDS[(cur + 1) % GameDefs.HERO_IDS.length];
-            refreshHomeUi();
+            if (!db.heroIds.isEmpty()) {
+                int cur = db.heroIds.indexOf(world.selectedHeroId);
+                world.selectedHeroId = db.heroIds.get((cur + 1) % db.heroIds.size());
+                refreshHomeUi();
+            }
         });
         rightPanel.addView(rHead); rightPanel.addView(homeFeatHero); rightPanel.addView(rSub);
         rightPanel.addView(swBtn, marginLp(ViewGroup.LayoutParams.MATCH_PARENT, dp(30), 0, dp(8), 0, 0));
-        FrameLayout.LayoutParams rpLp = new FrameLayout.LayoutParams(dp(156), ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.END | Gravity.CENTER_VERTICAL);
+        FrameLayout.LayoutParams rpLp = new FrameLayout.LayoutParams(dp(166), ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.END | Gravity.CENTER_VERTICAL);
         rpLp.rightMargin = dp(14);
         f.addView(rightPanel, rpLp);
 
-        // Bottom Navigation Bar + Big Gold CLASSIC CTA (MLBB Layout!)
+        // Bottom Navigation Bar + Big Gold CLASSIC CTA
         LinearLayout botBar = new LinearLayout(act);
         botBar.setGravity(Gravity.CENTER_VERTICAL);
         botBar.setPadding(dp(14), dp(6), dp(14), dp(8));
         botBar.setBackground(new GradientDrawable(GradientDrawable.Orientation.BOTTOM_TOP, new int[]{0xF2081020, 0xAA0D1B36}));
 
         addBottomNavTab(botBar, "⚡ Persiapan", () -> openEmblemScreen());
-        addBottomNavTab(botBar, "🛡 Hero", () -> { detailHeroId = null; openHeroScreen(); });
+        addBottomNavTab(botBar, "🛡 Hero (" + db.heroIds.size() + ")", () -> { detailHeroId = null; openHeroScreen(); });
         addBottomNavTab(botBar, "🏆 Profil", () -> openProfileScreen());
         addBottomNavTab(botBar, "🎁 Reward", () -> openRewardScreen());
         botBar.addView(new View(act), new LinearLayout.LayoutParams(0, 1, 1f));
@@ -262,10 +264,10 @@ public final class LobbyUiManager {
 
     private void addBottomNavTab(LinearLayout row, String label, Runnable onClick) {
         Button b = new Button(act);
-        b.setText(label); b.setTextColor(0xFFE2E8F0); b.setTextSize(12); b.setTypeface(null, Typeface.BOLD);
+        b.setText(label); b.setTextColor(0xFFE2E8F0); b.setTextSize(11.5f); b.setTypeface(null, Typeface.BOLD);
         b.setBackground(roundBox(0x99162747, 0x667DD3FC, 10, 1));
         b.setOnClickListener(v -> onClick.run());
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(96), dp(38));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(98), dp(38));
         lp.rightMargin = dp(8);
         row.addView(b, lp);
     }
@@ -277,10 +279,10 @@ public final class LobbyUiManager {
         homeBp.setText("🪙 BP: " + profile.bp);
         homeDia.setText("💠 Dia: " + profile.diamonds);
 
-        Bitmap av = heroBitmaps.get(world.selectedHeroId);
+        Bitmap av = atlas.getHeroPortrait(world.selectedHeroId);
         if (av != null) homeAvatarIv.setImageBitmap(av);
 
-        GameDefs.HeroDef hd = GameDefs.HEROES.get(world.selectedHeroId);
+        HeroData hd = db.getHero(world.selectedHeroId);
         if (hd != null) homeFeatHero.setText(hd.name + " · " + hd.role);
 
         int claimable = profile.countClaimableRewards();
@@ -335,69 +337,105 @@ public final class LobbyUiManager {
         subScreenOverlay.setVisibility(View.VISIBLE);
     }
 
-    /* ==================== 3. HERO GALLERY & DETAIL HERO (GAMBAR 2) ==================== */
+    /* ==================== 3. MODULAR MULTI-HERO GALLERY & DETAIL ==================== */
     private void openHeroScreen() {
-        showSubScreen(detailHeroId == null ? "DAFTAR HERO" : "DETAIL HERO");
+        showSubScreen(detailHeroId == null ? "DAFTAR HERO (" + db.heroIds.size() + " ROLE)" : "DETAIL HERO & SKILL");
         if (detailHeroId != null) {
-            renderHeroDetailView(GameDefs.HEROES.get(detailHeroId));
+            renderHeroDetailView(db.getHero(detailHeroId));
             return;
         }
-        // Role Filter Row
+
+        // Scrollable Role Filter Row (all 6 roles!)
+        HorizontalScrollView hsv = new HorizontalScrollView(act);
+        hsv.setHorizontalScrollBarEnabled(false);
         LinearLayout filterRow = new LinearLayout(act);
-        String[] roles = {"Semua", "Fighter", "Tank", "Mage", "Marksman"};
+        String[] roles = {"Semua", "Tank", "Assassin", "Mage", "Marksman", "Fighter", "Support"};
         for (String r : roles) {
             boolean actv = r.equals(activeHeroFilter);
             Button b = new Button(act);
-            b.setText(r); b.setTextColor(actv ? 0xFF0F172A : 0xFFE2E8F0); b.setTextSize(11); b.setTypeface(null, Typeface.BOLD);
+            b.setText(r); b.setTextColor(actv ? 0xFF0F172A : 0xFFE2E8F0); b.setTextSize(10.5f); b.setTypeface(null, Typeface.BOLD);
             b.setBackground(roundBox(actv ? 0xFF38BDF8 : 0xFF162440, 0xFF38BDF8, 8, 1));
             b.setOnClickListener(v -> { activeHeroFilter = r; openHeroScreen(); });
-            filterRow.addView(b, marginLp(dp(86), dp(32), 0, 0, dp(6), dp(10)));
+            filterRow.addView(b, marginLp(dp(84), dp(32), 0, 0, dp(6), dp(8)));
         }
-        subBody.addView(filterRow);
+        hsv.addView(filterRow);
+        subBody.addView(hsv);
 
-        LinearLayout grid = new LinearLayout(act);
-        for (String id : GameDefs.HERO_IDS) {
-            GameDefs.HeroDef h = GameDefs.HEROES.get(id);
-            if (!"Semua".equals(activeHeroFilter) && !h.role.equals(activeHeroFilter)) continue;
+        List<HeroData> filtered = new ArrayList<>();
+        for (String id : db.heroIds) {
+            HeroData h = db.getHero(id);
+            if (h != null && ("Semua".equals(activeHeroFilter) || h.role.equalsIgnoreCase(activeHeroFilter))) {
+                filtered.add(h);
+            }
+        }
+
+        // 3-Column Responsive Grid (scales smoothly for 6..20+ heroes!)
+        LinearLayout row = null;
+        for (int i = 0; i < filtered.size(); i++) {
+            if (i % 3 == 0) {
+                row = new LinearLayout(act);
+                row.setOrientation(LinearLayout.HORIZONTAL);
+                subBody.addView(row, marginLp(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, 0, 0, 0, dp(10)));
+            }
+            HeroData h = filtered.get(i);
+            boolean isSel = h.id.equals(world.selectedHeroId);
+
             LinearLayout card = new LinearLayout(act);
             card.setOrientation(LinearLayout.VERTICAL);
             card.setPadding(dp(8), dp(8), dp(8), dp(8));
-            boolean isSel = id.equals(world.selectedHeroId);
             card.setBackground(roundBox(isSel ? 0xFF1D355E : 0xFF111C33, isSel ? 0xFFFEF08A : 0x667DD3FC, 12, isSel ? 2 : 1));
 
             ImageView iv = new ImageView(act);
             iv.setScaleType(ImageView.ScaleType.CENTER_CROP);
-            Bitmap bm = heroBitmaps.get(id);
+            Bitmap bm = atlas.getHeroPortrait(h.id);
             if (bm != null) iv.setImageBitmap(bm);
-            card.addView(iv, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(122)));
+            card.addView(iv, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(106)));
 
-            TextView nm = mkText(h.name, 14, 0xFFFEF08A, true); nm.setPadding(0, dp(6), 0, 0);
-            TextView rl = mkText(h.role + (profile.getEquippedSkinForHero(id) != null ? " · SKIN" : ""), 10.5f, 0xFF7DD3FC, true);
-            TextView ds = mkText("Tap untuk Detail Hero & Skill", 9.5f, 0xFF94A3B8, false);
-            card.addView(nm); card.addView(rl); card.addView(ds);
-            card.setOnClickListener(v -> { detailHeroId = id; openHeroScreen(); });
-            grid.addView(card, marginLp(dp(156), ViewGroup.LayoutParams.WRAP_CONTENT, 0, 0, dp(10), 0));
+            TextView nm = mkText(h.icon + " " + h.name, 13.5f, 0xFFFEF08A, true); nm.setPadding(0, dp(5), 0, 0);
+            TextView rl = mkText(h.role + (profile.getEquippedSkinForHero(h.id) != null ? " · SKIN" : ""), 10.5f, 0xFF7DD3FC, true);
+            String offStat = h.magAtk > h.physAtk ? ("Mag " + (int) h.magAtk) : ("Atk " + (int) h.physAtk);
+            TextView st = mkText("HP " + (int) h.hp + " · " + offStat + " · Arm " + (int) h.armor, 9.5f, 0xFFCBD5E1, false);
+            card.addView(nm); card.addView(rl); card.addView(st);
+            card.setOnClickListener(v -> { detailHeroId = h.id; openHeroScreen(); });
+
+            LinearLayout.LayoutParams lp = marginLp(0, ViewGroup.LayoutParams.WRAP_CONTENT, 0, 0, dp(8), 0);
+            lp.weight = 1f;
+            row.addView(card, lp);
         }
-        subBody.addView(grid);
+        // Pad incomplete final row so cards keep uniform width
+        if (row != null && filtered.size() % 3 != 0) {
+            int rem = 3 - (filtered.size() % 3);
+            for (int p = 0; p < rem; p++) {
+                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, 1);
+                lp.weight = 1f;
+                row.addView(new View(act), lp);
+            }
+        }
     }
 
-    private void renderHeroDetailView(GameDefs.HeroDef h) {
+    private void renderHeroDetailView(HeroData h) {
         if (h == null) return;
         LinearLayout split = new LinearLayout(act);
 
-        // Left: Large Portrait + Lore + Select CTA
         LinearLayout left = new LinearLayout(act);
         left.setOrientation(LinearLayout.VERTICAL);
         left.setPadding(dp(10), dp(10), dp(10), dp(10));
         left.setBackground(roundBox(0xFF111D36, 0xFFEAB308, 12, 1));
         ImageView iv = new ImageView(act);
         iv.setScaleType(ImageView.ScaleType.CENTER_CROP);
-        Bitmap bm = heroBitmaps.get(h.id);
+        Bitmap bm = atlas.getHeroPortrait(h.id);
         if (bm != null) iv.setImageBitmap(bm);
-        left.addView(iv, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(148)));
-        TextView nm = mkText(h.name + " — " + h.role, 15, 0xFFFEF08A, true); nm.setPadding(0, dp(6), 0, dp(2));
-        TextView lr = mkText(h.lore, 10.5f, 0xFFCBD5E1, false);
-        left.addView(nm); left.addView(lr);
+        left.addView(iv, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(142)));
+        TextView nm = mkText(h.icon + " " + h.name + " — " + h.role, 15, 0xFFFEF08A, true); nm.setPadding(0, dp(6), 0, dp(2));
+        TextView lr = mkText(h.lore, 10, 0xFFCBD5E1, false);
+        TextView baseStats = mkText(
+                "HP: " + (int) h.hp + "  ·  Mana: " + (int) h.mana + "\n" +
+                "Phys: " + (int) h.physAtk + "  ·  Magic: " + (int) h.magAtk + "\n" +
+                "Armor: " + (int) h.armor + "  ·  M.Res: " + (int) h.magicRes + "\n" +
+                "Speed: " + h.moveSpd + "  ·  Range: " + h.range,
+                9.5f, 0xFF7DD3FC, true);
+        baseStats.setPadding(0, dp(6), 0, dp(4));
+        left.addView(nm); left.addView(lr); left.addView(baseStats);
 
         Button useBtn = new Button(act);
         useBtn.setText("JADIKAN HERO UTAMA");
@@ -409,10 +447,10 @@ public final class LobbyUiManager {
             Toast.makeText(act, h.name + " dipilih sebagai Hero Utama!", Toast.LENGTH_SHORT).show();
             refreshHomeUi();
         });
-        left.addView(useBtn, marginLp(ViewGroup.LayoutParams.MATCH_PARENT, dp(36), 0, dp(8), 0, 0));
+        left.addView(useBtn, marginLp(ViewGroup.LayoutParams.MATCH_PARENT, dp(36), 0, dp(6), 0, 0));
         split.addView(left, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 0.9f));
 
-        // Right: Stat Bars + 3 Skill Cards
+        // Right: Stat Bars + Passive Card + 3 Active Skill Cards
         LinearLayout right = new LinearLayout(act);
         right.setOrientation(LinearLayout.VERTICAL);
         right.setPadding(dp(12), 0, 0, 0);
@@ -422,18 +460,31 @@ public final class LobbyUiManager {
         addStatBar(right, "Efek Skill (Control)", h.statControl, 0xFF38BDF8);
         addStatBar(right, "Kesulitan", h.statDifficulty, 0xFFFACC15);
 
-        TextView skHead = mkText("KEMAMPUAN & SKILL 3D", 12, 0xFFFEF08A, true);
-        skHead.setPadding(0, dp(8), 0, dp(4));
+        TextView skHead = mkText("PASIF & KEMAMPUAN SKILL", 12, 0xFFFEF08A, true);
+        skHead.setPadding(0, dp(6), 0, dp(4));
         right.addView(skHead);
+
+        // Passive Skill Card
+        if (h.passiveName != null && !h.passiveName.isEmpty()) {
+            LinearLayout pc = new LinearLayout(act);
+            pc.setOrientation(LinearLayout.VERTICAL);
+            pc.setPadding(dp(8), dp(5), dp(8), dp(5));
+            pc.setBackground(roundBox(0xFF1A1638, 0xFFC084FC, 9, 1));
+            pc.addView(mkText("✦ PASIF · " + h.passiveName, 10.5f, 0xFFE9D5FF, true));
+            pc.addView(mkText(h.passiveDesc, 9.5f, 0xFFCBD5E1, false));
+            right.addView(pc, marginLp(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, 0, 0, 0, dp(5)));
+        }
+
         for (int i = 0; i < 3; i++) {
-            GameDefs.SkillDef sk = h.skills[i];
+            HeroData.SkillData sk = h.skills[i];
+            if (sk == null) continue;
             LinearLayout sc = new LinearLayout(act);
             sc.setOrientation(LinearLayout.VERTICAL);
-            sc.setPadding(dp(8), dp(6), dp(8), dp(6));
+            sc.setPadding(dp(8), dp(5), dp(8), dp(5));
             sc.setBackground(roundBox(0xFF101A30, i == 2 ? 0xFFFACC15 : 0x6638BDF8, 9, 1));
-            sc.addView(mkText((i == 2 ? "ULTIMATE · " : "SKILL " + (i + 1) + " · ") + sk.icon + " " + sk.name + "  (CD " + (int) sk.cd + "s · Mana " + (int) sk.mana + ")", 11, 0xFFFEF08A, true));
-            sc.addView(mkText(sk.desc, 10, 0xFFCBD5E1, false));
-            right.addView(sc, marginLp(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, 0, 0, 0, dp(6)));
+            sc.addView(mkText((i == 2 ? "ULTIMATE · " : "SKILL " + (i + 1) + " · ") + sk.icon + " " + sk.name + "  (CD " + (int) sk.cd + "s · Mana " + (int) sk.mana + ")", 10.5f, 0xFFFEF08A, true));
+            sc.addView(mkText(sk.desc, 9.5f, 0xFFCBD5E1, false));
+            right.addView(sc, marginLp(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, 0, 0, 0, dp(5)));
         }
         split.addView(right, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.3f));
         subBody.addView(split);
@@ -456,7 +507,7 @@ public final class LobbyUiManager {
         parent.addView(row, marginLp(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, 0, 0, 0, dp(4)));
     }
 
-    /* ==================== 4. PERSIAPAN: EMBLEM & 3 TALENT (GAMBAR 4 & 5) ==================== */
+    /* ==================== 4. PERSIAPAN: EMBLEM & 3 TALENT ==================== */
     private void openEmblemScreen() {
         showSubScreen("PERSIAPAN — EMBLEM & TALENT (AKTIF DI GAME!)");
         LinearLayout embTabs = new LinearLayout(act);
@@ -515,17 +566,22 @@ public final class LobbyUiManager {
         }
     }
 
-    /* ==================== 5. TOKO SKIN & EFEK (GAMBAR 6) ==================== */
+    /* ==================== 5. TOKO SKIN & EFEK ==================== */
     private void openShopScreen() {
-        showSubScreen("TOKO — SKIN HERO 3D EKSKLUSIF");
+        showSubScreen("TOKO — SKIN HERO EKSKLUSIF");
         LinearLayout banner = new LinearLayout(act);
         banner.setPadding(dp(12), dp(8), dp(12), dp(8));
         banner.setBackground(gradBtn(0xFF1D4ED8, 0xFF4C1D95, 0xFFFDE047));
-        banner.addView(mkText("✨ Koleksi Skin 3D Dawn of Legends — Beli dengan BP atau Diamond dari hasil pertandingan!", 11.5f, 0xFFFEF08A, true));
+        banner.addView(mkText("✨ Koleksi Skin Eksklusif Dawn of Legends — Beli dengan BP atau Diamond dari hasil pertandingan!", 11.5f, 0xFFFEF08A, true));
         subBody.addView(banner, marginLp(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, 0, 0, 0, dp(10)));
 
-        LinearLayout grid = new LinearLayout(act);
-        for (GameDefs.ShopSkinDef sk : GameDefs.SHOP_SKINS) {
+        LinearLayout row = null;
+        for (int i = 0; i < GameDefs.SHOP_SKINS.length; i++) {
+            if (i % 3 == 0) {
+                row = new LinearLayout(act);
+                subBody.addView(row, marginLp(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, 0, 0, 0, dp(10)));
+            }
+            GameDefs.ShopSkinDef sk = GameDefs.SHOP_SKINS[i];
             boolean owned = profile.ownedSkins.contains(sk.id);
             boolean eq = profile.equippedSkins.contains(sk.id);
             LinearLayout card = new LinearLayout(act);
@@ -535,9 +591,9 @@ public final class LobbyUiManager {
 
             ImageView iv = new ImageView(act);
             iv.setScaleType(ImageView.ScaleType.CENTER_CROP);
-            Bitmap bm = heroBitmaps.get(sk.heroId);
+            Bitmap bm = atlas.getHeroPortrait(sk.heroId);
             if (bm != null) iv.setImageBitmap(bm);
-            card.addView(iv, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(96)));
+            card.addView(iv, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(90)));
 
             card.addView(mkText("[" + sk.tag + "] " + sk.name, 11, 0xFFFEF08A, true));
             card.addView(mkText(sk.desc, 9.5f, 0xFFCBD5E1, false));
@@ -551,7 +607,7 @@ public final class LobbyUiManager {
                 if (profile.buyOrEquipSkin(sk)) {
                     world.selectedHeroId = sk.heroId;
                     sound.playSfx("coin", 0.5f, 60);
-                    Toast.makeText(act, sk.name + " terpasang di model 3D!", Toast.LENGTH_SHORT).show();
+                    Toast.makeText(act, sk.name + " berhasil dipasang!", Toast.LENGTH_SHORT).show();
                     openShopScreen();
                     refreshHomeUi();
                 } else {
@@ -562,12 +618,11 @@ public final class LobbyUiManager {
 
             LinearLayout.LayoutParams lp = marginLp(0, ViewGroup.LayoutParams.WRAP_CONTENT, 0, 0, dp(8), 0);
             lp.weight = 1f;
-            grid.addView(card, lp);
+            row.addView(card, lp);
         }
-        subBody.addView(grid);
     }
 
-    /* ==================== 6. PROFIL PEMAIN (GAMBAR 3) ==================== */
+    /* ==================== 6. PROFIL PEMAIN ==================== */
     private void openProfileScreen() {
         showSubScreen("PROFIL & STATISTIK BATTLEFIELD");
         LinearLayout top = new LinearLayout(act);
@@ -577,7 +632,7 @@ public final class LobbyUiManager {
 
         ImageView av = new ImageView(act);
         av.setScaleType(ImageView.ScaleType.CENTER_CROP);
-        Bitmap bm = heroBitmaps.get(world.selectedHeroId);
+        Bitmap bm = atlas.getHeroPortrait(world.selectedHeroId);
         if (bm != null) av.setImageBitmap(bm);
         top.addView(av, new LinearLayout.LayoutParams(dp(64), dp(64)));
 
@@ -656,7 +711,7 @@ public final class LobbyUiManager {
         }
     }
 
-    /* ==================== 8. CLASSIC LOBBY (PILIH HERO) ==================== */
+    /* ==================== 8. CLASSIC LOBBY — HERO SELECT ROSTER ==================== */
     private FrameLayout buildLobbyScreen() {
         FrameLayout backdrop = new FrameLayout(act);
         backdrop.setBackgroundColor(0xEB070C18);
@@ -678,7 +733,7 @@ public final class LobbyUiManager {
         backHome.setOnClickListener(v -> showHome());
         head.addView(backHome, new LinearLayout.LayoutParams(dp(78), dp(30)));
 
-        TextView title = mkText("LOBBY CLASSIC — PILIH HERO", 16, 0xFFFEF08A, true);
+        TextView title = mkText("HERO SELECT ROSTER — PILIH HERO (" + db.heroIds.size() + ")", 15, 0xFFFEF08A, true);
         title.setPadding(dp(12), 0, 0, 0);
         head.addView(title, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
@@ -687,10 +742,15 @@ public final class LobbyUiManager {
         card.addView(head);
 
         ScrollView sv = new ScrollView(act);
-        lobbyHeroRow = new LinearLayout(act);
-        lobbyHeroRow.setPadding(0, dp(8), 0, dp(8));
-        sv.addView(lobbyHeroRow);
+        lobbyHeroGrid = new LinearLayout(act);
+        lobbyHeroGrid.setOrientation(LinearLayout.VERTICAL);
+        lobbyHeroGrid.setPadding(0, dp(6), 0, dp(6));
+        sv.addView(lobbyHeroGrid);
         card.addView(sv, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+
+        lobbySelectedInfo = mkText("", 10.5f, 0xFFBAE6FD, true);
+        lobbySelectedInfo.setPadding(dp(4), dp(4), dp(4), dp(6));
+        card.addView(lobbySelectedInfo);
 
         Button playBtn = new Button(act);
         playBtn.setText("⚔  MULAI PERTEMPURAN 3v3");
@@ -700,35 +760,58 @@ public final class LobbyUiManager {
             lobbyScreen.setVisibility(View.GONE);
             cb.onStartMatch(world.selectedHeroId);
         });
-        card.addView(playBtn, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(42)));
+        card.addView(playBtn, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(40)));
         return backdrop;
     }
 
     private void refreshLobbyCards() {
         lobbyEmblemHint.setText("Emblem: " + profile.getActiveEmblem().name);
-        lobbyHeroRow.removeAllViews();
-        for (String id : GameDefs.HERO_IDS) {
-            GameDefs.HeroDef h = GameDefs.HEROES.get(id);
+        HeroData selH = db.getHero(world.selectedHeroId);
+        if (selH != null) {
+            lobbySelectedInfo.setText("Hero Terpilih: " + selH.icon + " " + selH.name + " [" + selH.role + "]  ·  HP "
+                    + (int) selH.hp + " · Phys " + (int) selH.physAtk + " · Mag " + (int) selH.magAtk
+                    + " · Pasif: " + selH.passiveName);
+        }
+
+        lobbyHeroGrid.removeAllViews();
+        LinearLayout row = null;
+        for (int i = 0; i < db.heroIds.size(); i++) {
+            if (i % 3 == 0) {
+                row = new LinearLayout(act);
+                row.setOrientation(LinearLayout.HORIZONTAL);
+                lobbyHeroGrid.addView(row, marginLp(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, 0, 0, 0, dp(6)));
+            }
+            String id = db.heroIds.get(i);
+            HeroData h = db.getHero(id);
+            if (h == null) continue;
             boolean sel = id.equals(world.selectedHeroId);
+
             LinearLayout item = new LinearLayout(act);
-            item.setOrientation(LinearLayout.VERTICAL);
-            item.setPadding(dp(7), dp(7), dp(7), dp(7));
+            item.setOrientation(LinearLayout.HORIZONTAL);
+            item.setGravity(Gravity.CENTER_VERTICAL);
+            item.setPadding(dp(7), dp(6), dp(7), dp(6));
             item.setBackground(roundBox(sel ? 0xFF1F345C : 0xFF111B30, sel ? 0xFFFEF08A : 0x6694A3B8, 10, sel ? 2 : 1));
 
             ImageView iv = new ImageView(act);
             iv.setScaleType(ImageView.ScaleType.CENTER_CROP);
-            Bitmap bm = heroBitmaps.get(id);
+            Bitmap bm = atlas.getHeroPortrait(id);
             if (bm != null) iv.setImageBitmap(bm);
-            item.addView(iv, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(84)));
+            item.addView(iv, new LinearLayout.LayoutParams(dp(56), dp(56)));
 
-            TextView nm = mkText(h.name + " [" + h.role + "]", 12, 0xFFFEF08A, true); nm.setPadding(0, dp(5), 0, dp(2));
-            TextView sk = mkText("S1: " + h.skills[0].name + "\nS2: " + h.skills[1].name + "\nUlt: " + h.skills[2].name, 9.5f, 0xFFCBD5E1, false);
-            item.addView(nm); item.addView(sk);
+            LinearLayout info = new LinearLayout(act);
+            info.setOrientation(LinearLayout.VERTICAL);
+            info.setPadding(dp(8), 0, 0, 0);
+            info.addView(mkText(h.icon + " " + h.name + " [" + h.role + "]", 11.5f, 0xFFFEF08A, true));
+            String dmgStat = h.magAtk > h.physAtk ? ("Mag " + (int) h.magAtk) : ("Atk " + (int) h.physAtk);
+            info.addView(mkText("HP " + (int) h.hp + " · " + dmgStat + " · Arm " + (int) h.armor, 9.5f, 0xFF7DD3FC, true));
+            info.addView(mkText("Ult: " + (h.skills[2] != null ? h.skills[2].name : "-"), 9f, 0xFFCBD5E1, false));
+            item.addView(info, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
             item.setOnClickListener(v -> { world.selectedHeroId = id; refreshLobbyCards(); });
 
-            LinearLayout.LayoutParams lp = marginLp(0, ViewGroup.LayoutParams.WRAP_CONTENT, dp(4), 0, dp(4), 0);
+            LinearLayout.LayoutParams lp = marginLp(0, ViewGroup.LayoutParams.WRAP_CONTENT, dp(3), 0, dp(3), 0);
             lp.weight = 1f;
-            lobbyHeroRow.addView(item, lp);
+            row.addView(item, lp);
         }
     }
 
@@ -746,7 +829,6 @@ public final class LobbyUiManager {
         clp.setMargins(dp(14), dp(10), dp(14), dp(10));
         backdrop.addView(resultCard, clp);
 
-        // Top Header: VICTORY/DEFEAT + Score + Tabs
         LinearLayout topRow = new LinearLayout(act);
         topRow.setGravity(Gravity.CENTER_VERTICAL);
         resBannerTitle = mkText("VICTORY!", 26, 0xFFFEF08A, true);
@@ -767,19 +849,17 @@ public final class LobbyUiManager {
         topRow.addView(tabDamageBtn, new LinearLayout.LayoutParams(dp(118), dp(30)));
         resultCard.addView(topRow);
 
-        // Reward Strip (Animated Count-Up!)
         resRewardStrip = mkText("", 11, 0xFF7DD3FC, true);
         resRewardStrip.setPadding(dp(8), dp(4), dp(8), dp(6));
         resultCard.addView(resRewardStrip);
 
-        // Scrollable 3v3 Score & Damage Analysis Table
         ScrollView sv = new ScrollView(act);
         analysisContent = new LinearLayout(act);
         analysisContent.setOrientation(LinearLayout.VERTICAL);
         sv.addView(analysisContent);
         resultCard.addView(sv, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
 
-        // Bottom Bar — Exact 2 Buttons in Bottom-Right Corner: [Home] & [Kembali ke Lobby]!
+        // Exact 2 Buttons in Bottom-Right Corner: [Home] & [Kembali ke Lobby]
         LinearLayout botRow = new LinearLayout(act);
         botRow.setGravity(Gravity.CENTER_VERTICAL);
         botRow.setPadding(0, dp(8), 0, 0);
@@ -813,7 +893,6 @@ public final class LobbyUiManager {
         renderAnalysisBody();
         resultScreen.setVisibility(View.VISIBLE);
 
-        // Cool Cinematic Entrance & Counting Reward Animation!
         resultCard.setScaleX(0.86f);
         resultCard.setScaleY(0.86f);
         resultCard.setAlpha(0f);
@@ -873,21 +952,38 @@ public final class LobbyUiManager {
 
         ImageView iv = new ImageView(act);
         iv.setScaleType(ImageView.ScaleType.CENTER_CROP);
-        Bitmap bm = heroBitmaps.get(h.heroId);
+        Bitmap bm = atlas.getHeroPortrait(h.heroId);
         if (bm != null) iv.setImageBitmap(bm);
         row.addView(iv, new LinearLayout.LayoutParams(dp(34), dp(34)));
 
         LinearLayout mid = new LinearLayout(act);
         mid.setOrientation(LinearLayout.VERTICAL);
         mid.setPadding(dp(8), 0, dp(6), 0);
-        mid.addView(mkText(h.name + (h.isPlayer ? " (Anda)" : "") + "  Lv." + h.lvl, 11, 0xFFFEF08A, true));
+        mid.addView(mkText(h.name + (h.isPlayer ? " (Anda)" : "") + "  Lv." + h.lvl + " [" + h.role + "]", 10.5f, 0xFFFEF08A, true));
 
         if (!showDamageTab) {
-            StringBuilder eq = new StringBuilder();
+            mid.addView(mkText("K/D/A: " + h.kills + "/" + h.deaths + "/" + h.assists + "  ·  🪙 " + (int) h.totalGoldEarnedHero, 9.5f, 0xFFE2E8F0, false));
+            // Real Sliced Item Icons Row!
+            LinearLayout icRow = new LinearLayout(act);
+            icRow.setPadding(0, dp(2), 0, 0);
             for (String iid : h.items) {
-                for (GameDefs.EquipmentDef e : GameDefs.EQUIPMENT) if (e.id.equals(iid)) eq.append(e.icon);
+                Bitmap ic = atlas.getItemIcon(iid);
+                if (ic != null) {
+                    ImageView im = new ImageView(act);
+                    im.setImageBitmap(ic);
+                    icRow.addView(im, marginLp(dp(18), dp(18), 0, 0, dp(3), 0));
+                }
             }
-            mid.addView(mkText("K/D/A: " + h.kills + "/" + h.deaths + "/" + h.assists + "  ·  🪙 " + (int) h.totalGoldEarnedHero + "  " + eq, 9.5f, 0xFFE2E8F0, false));
+            if (h.blessingId != null && !h.blessingId.isEmpty()) {
+                Bitmap bic = atlas.getItemIcon(h.blessingId);
+                if (bic != null) {
+                    ImageView im = new ImageView(act);
+                    im.setImageBitmap(bic);
+                    im.setBackground(roundBox(0xFF3B0764, 0xFFFACC15, 3, 1));
+                    icRow.addView(im, marginLp(dp(18), dp(18), dp(2), 0, 0, 0));
+                }
+            }
+            mid.addView(icRow);
         } else {
             mid.addView(mkText("⚔ Dmg: " + (int) h.damageDealt + "  ·  🛡 Tank: " + (int) h.damageTaken + "  ·  🏰 Turret: " + (int) h.turretDamage, 9f, 0xFFCBD5E1, false));
             addMiniBar(mid, h.damageDealt / maxDmg, 0xFFF87171);
@@ -896,7 +992,6 @@ public final class LobbyUiManager {
         }
         row.addView(mid, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
-        // Medal & Rating Badge
         LinearLayout medal = new LinearLayout(act);
         medal.setOrientation(LinearLayout.VERTICAL); medal.setGravity(Gravity.CENTER);
         medal.setPadding(dp(6), dp(3), dp(6), dp(3));

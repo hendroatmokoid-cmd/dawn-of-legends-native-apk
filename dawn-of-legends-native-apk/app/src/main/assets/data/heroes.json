@@ -1,0 +1,155 @@
+{
+  "version": "3.0.0",
+  "heroes": [
+    {
+      "id": "bastion",
+      "name": "Bastion",
+      "role": "Tank",
+      "archetype": "tank",
+      "spriteSheet": "sprites/heroes/tank_sheet.png",
+      "portrait": "portraits/bastion.jpg",
+      "icon": "🛡",
+      "colorHex": "D97706",
+      "accentHex": "FDE047",
+      "desc": "Ksatria perisai kerajaan super tebal dengan hantaman emas & stun area.",
+      "lore": "Panglima Paladin Benteng Emas yang perisai raksasanya belum pernah tembus sepanjang sejarah perang.",
+      "ratings": { "durability": 96, "offense": 56, "control": 94, "difficulty": 42 },
+      "stats": {
+        "hp": 1820, "mana": 520, "physAtk": 82, "magAtk": 0,
+        "armor": 38, "magicRes": 28, "atkSpd": 0.95, "moveSpd": 7.0,
+        "range": 2.8, "lifesteal": 0.05, "critChance": 0.05
+      },
+      "passive": { "id": "aegis_bulwark", "name": "Aegis Bulwark", "desc": "Saat HP di bawah 40%, mengurangi 20% semua damage yang masuk." },
+      "skills": [
+        { "name": "Golden Slam", "icon": "🔨", "cd": 5.5, "mana": 45, "baseDmg": 150, "physRatio": 1.0, "magRatio": 0, "vfx": "spike_gold", "desc": "Hantaman pedang & perisai emas memunculkan duri tanah & slow." },
+        { "name": "Sacred Charge", "icon": "🛡", "cd": 8.0, "mana": 60, "baseDmg": 135, "physRatio": 0.9, "magRatio": 0, "vfx": "dash_gold", "desc": "Menerjang ke depan menyeruduk & memberi STUN 0.9 detik." },
+        { "name": "Implosion", "icon": "💥", "cd": 17.5, "mana": 110, "baseDmg": 240, "physRatio": 1.2, "magRatio": 0, "vfx": "vortex_gold", "desc": "Menarik musuh sekitar dengan gelombang emas & STUN 1.85 detik!" }
+      ]
+    },
+    {
+      "id": "kael",
+      "name": "Kael",
+      "role": "Assassin",
+      "archetype": "assassin",
+      "spriteSheet": "sprites/heroes/assassin_sheet.png",
+      "portrait": "portraits/kael.jpg",
+      "icon": "🗡",
+      "colorHex": "6D28D9",
+      "accentHex": "C084FC",
+      "desc": "Pembunuh bayangan super cepat dengan belati kembar, dash & tebasan kritikal.",
+      "lore": "Anggota terakhir Ordo Bayangan Malam yang menghilang dalam kabut ungu dan mengeksekusi target secepat kilat.",
+      "ratings": { "durability": 45, "offense": 96, "control": 58, "difficulty": 78 },
+      "stats": {
+        "hp": 1160, "mana": 480, "physAtk": 112, "magAtk": 0,
+        "armor": 16, "magicRes": 16, "atkSpd": 1.32, "moveSpd": 7.8,
+        "range": 2.9, "lifesteal": 0.12, "critChance": 0.18
+      },
+      "passive": { "id": "shadow_mark", "name": "Shadow Mark", "desc": "Serangan ke musuh dengan HP < 50% menghasilkan +20% bonus Physical Damage." },
+      "skills": [
+        { "name": "Phantom Dash", "icon": "💨", "cd": 5.0, "mana": 40, "baseDmg": 145, "physRatio": 1.15, "magRatio": 0, "vfx": "dash_shadow", "desc": "Meluncur cepat menembus bayangan & menebas musuh di jalur." },
+        { "name": "Shadow Slash", "icon": "🌙", "cd": 6.0, "mana": 50, "baseDmg": 165, "physRatio": 1.2, "magRatio": 0, "vfx": "slash_shadow", "desc": "Tebasan belati kembar 360° yang memperlambat musuh 2 detik." },
+        { "name": "Eclipse Execution", "icon": "☠", "cd": 15.0, "mana": 95, "baseDmg": 310, "physRatio": 1.75, "magRatio": 0, "vfx": "ult_shadow", "desc": "Teleport ke bayangan target & melancarkan ledakan eksekusi!" }
+      ]
+    },
+    {
+      "id": "lyra",
+      "name": "Lyra",
+      "role": "Mage",
+      "archetype": "mage",
+      "spriteSheet": "sprites/heroes/mage_sheet.png",
+      "portrait": "portraits/lyra.jpg",
+      "icon": "⚡",
+      "colorHex": "9333EA",
+      "accentHex": "FDE047",
+      "desc": "Penyihir ungu penguasa bola api, portal kosmik & ledakan halilintar.",
+      "lore": "Archmage Menara Badai yang membuka gerbang energi kosmik untuk memusnahkan seluruh barisan musuh.",
+      "ratings": { "durability": 40, "offense": 94, "control": 84, "difficulty": 60 },
+      "stats": {
+        "hp": 1040, "mana": 800, "physAtk": 58, "magAtk": 124,
+        "armor": 14, "magicRes": 24, "atkSpd": 1.0, "moveSpd": 7.1,
+        "range": 7.3, "lifesteal": 0.0, "critChance": 0.05
+      },
+      "passive": { "id": "arcane_surge", "name": "Arcane Surge", "desc": "Skill Magic menembus 15% Magic Resist musuh secara permanen." },
+      "skills": [
+        { "name": "Pyro Surge", "icon": "🔥", "cd": 5.2, "mana": 55, "baseDmg": 185, "physRatio": 0, "magRatio": 1.15, "vfx": "lightning_fan", "desc": "Melontarkan gelombang api & petir kosmik area kerucut." },
+        { "name": "Cosmic Orb", "icon": "🔮", "cd": 7.5, "mana": 70, "baseDmg": 150, "physRatio": 0, "magRatio": 0.95, "vfx": "orb_stun", "desc": "Bola energi portal homing yang memberi STUN 1.65 detik!" },
+        { "name": "Supernova Wrath", "icon": "🌩", "cd": 16.0, "mana": 120, "baseDmg": 325, "physRatio": 0, "magRatio": 1.75, "vfx": "ult_thunder", "desc": "Ledakan kosmik & 5 sambaran halilintar raksasa dari langit!" }
+      ]
+    },
+    {
+      "id": "sylva",
+      "name": "Sylva",
+      "role": "Marksman",
+      "archetype": "marksman",
+      "spriteSheet": "sprites/heroes/marksman_sheet.png",
+      "portrait": "portraits/sylva.jpg",
+      "icon": "🏹",
+      "colorHex": "15803D",
+      "accentHex": "7DD3FC",
+      "desc": "Pemanah elf lincah dengan tembakan multi-panah, hujan panah & salto menghindar.",
+      "lore": "Pemanah terpilih Hutan Bulan Perak yang anak panahnya selalu menemukan celah di antara zirah terkuat.",
+      "ratings": { "durability": 44, "offense": 95, "control": 52, "difficulty": 50 },
+      "stats": {
+        "hp": 1060, "mana": 520, "physAtk": 106, "magAtk": 0,
+        "armor": 14, "magicRes": 16, "atkSpd": 1.40, "moveSpd": 7.35,
+        "range": 7.7, "lifesteal": 0.06, "critChance": 0.12
+      },
+      "passive": { "id": "moon_tempo", "name": "Moonlight Tempo", "desc": "Basic attack jarak jauh super cepat dengan peluang kritikal tinggi." },
+      "skills": [
+        { "name": "Multi-Arrow", "icon": "🏹", "cd": 7.2, "mana": 50, "baseDmg": 0, "physRatio": 0, "magRatio": 0, "vfx": "buff_arrow", "desc": "Panah bercabang 3 serangan sekaligus selama 5.5 detik!" },
+        { "name": "Eclipse Rain", "icon": "🌙", "cd": 8.0, "mana": 65, "baseDmg": 170, "physRatio": 1.15, "magRatio": 0, "vfx": "arrow_rain", "desc": "Hujan 20 anak panah dari langit yang memperlambat musuh." },
+        { "name": "Hidden Moonlight", "icon": "✨", "cd": 17.5, "mana": 90, "baseDmg": 0, "physRatio": 0, "magRatio": 0, "vfx": "ult_moon", "desc": "Salto menghindar + lonjakan Attack Speed & Movement Speed!" }
+      ]
+    },
+    {
+      "id": "valen",
+      "name": "Valen",
+      "role": "Fighter",
+      "archetype": "fighter",
+      "spriteSheet": "sprites/heroes/fighter_sheet.png",
+      "portrait": "portraits/valen.jpg",
+      "icon": "🔥",
+      "colorHex": "EA580C",
+      "accentHex": "FACC15",
+      "desc": "Petarung gauntlet berapi dengan kombo pukulan ganas, gelombang api & lifesteal.",
+      "lore": "Juara arena ber-gauntlet api abadi yang menghancurkan musuh dengan kombo pukulan membara tanpa henti.",
+      "ratings": { "durability": 74, "offense": 88, "control": 62, "difficulty": 52 },
+      "stats": {
+        "hp": 1400, "mana": 500, "physAtk": 98, "magAtk": 0,
+        "armor": 24, "magicRes": 20, "atkSpd": 1.18, "moveSpd": 7.45,
+        "range": 2.9, "lifesteal": 0.14, "critChance": 0.10
+      },
+      "passive": { "id": "blazing_fist", "name": "Blazing Gauntlet", "desc": "Setiap pukulan memulihkan HP via Lifesteal & menambah semangat tempur." },
+      "skills": [
+        { "name": "Flame Uppercut", "icon": "👊", "cd": 6.0, "mana": 50, "baseDmg": 155, "physRatio": 1.1, "magRatio": 0, "vfx": "dash_fire", "desc": "Lompat menerjang dengan hantaman gauntlet api area!" },
+        { "name": "Blazing Combo", "icon": "🌀", "cd": 5.0, "mana": 45, "baseDmg": 140, "physRatio": 1.0, "magRatio": 0, "vfx": "spin_fire", "desc": "Kombo pukulan berputar 360° melepas gelombang api." },
+        { "name": "Inferno Eruption", "icon": "🌋", "cd": 16.0, "mana": 100, "baseDmg": 275, "physRatio": 1.65, "magRatio": 0, "vfx": "wave_fire", "desc": "Letusan gelombang api raksasa ke depan + pulihkan 280 HP!" }
+      ]
+    },
+    {
+      "id": "aurelia",
+      "name": "Aurelia",
+      "role": "Support",
+      "archetype": "support",
+      "spriteSheet": "sprites/heroes/support_sheet.png",
+      "portrait": "portraits/aurelia.jpg",
+      "icon": "✨",
+      "colorHex": "F59E0B",
+      "accentHex": "E0F2FE",
+      "desc": "Priestess bersayap cahaya dengan aura penyembuh tim & kubah perisai suci.",
+      "lore": "Pendeta surgawi penjaga Kuil Fajar yang memberkati sekutu dengan cahaya penyembuh dan kubah pelindung.",
+      "ratings": { "durability": 68, "offense": 52, "control": 88, "difficulty": 44 },
+      "stats": {
+        "hp": 1240, "mana": 780, "physAtk": 56, "magAtk": 98,
+        "armor": 20, "magicRes": 28, "atkSpd": 1.02, "moveSpd": 7.25,
+        "range": 6.8, "lifesteal": 0.0, "critChance": 0.05
+      },
+      "passive": { "id": "radiant_grace", "name": "Radiant Grace", "desc": "Skill penyembuhan turut meningkatkan Movement Speed sekutu di sekitar." },
+      "skills": [
+        { "name": "Light Smite", "icon": "🌟", "cd": 5.5, "mana": 50, "baseDmg": 155, "physRatio": 0, "magRatio": 1.0, "vfx": "holy_smite", "desc": "Sinar cahaya menghantam musuh & memperlambat gerak 2 detik." },
+        { "name": "Sanctuary Heal", "icon": "💚", "cd": 7.0, "mana": 65, "baseDmg": 0, "physRatio": 0, "magRatio": 1.4, "vfx": "heal_aura", "desc": "Aura hijau suci memulihkan HP diri sendiri & hero sekutu terdekat!" },
+        { "name": "Divine Aegis", "icon": "👼", "cd": 16.5, "mana": 110, "baseDmg": 180, "physRatio": 0, "magRatio": 1.1, "vfx": "ult_aegis", "desc": "Kubah cahaya suci memberi Shield besar + Heal tim & STUN musuh!" }
+      ]
+    }
+  ]
+}

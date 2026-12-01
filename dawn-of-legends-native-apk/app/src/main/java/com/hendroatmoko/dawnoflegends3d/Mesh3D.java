@@ -1,6 +1,8 @@
 package com.hendroatmoko.dawnoflegends3d;
 
+import android.graphics.Bitmap;
 import android.opengl.GLES20;
+import android.opengl.GLUtils;
 
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
@@ -9,7 +11,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * Ultra-Lightweight OpenGL ES 2.0 3D Mesh Library & Stylized AAA Rim+Specular Shader.
+ * Ultra-Lightweight OpenGL ES 2.0 3D Mesh + Textured Frame-by-Frame Sprite Billboard Engine.
  * Zero per-frame allocations -> cool phone & rock-solid 60 FPS!
  */
 public final class Mesh3D {
@@ -29,7 +31,7 @@ public final class Mesh3D {
         this.normalBuf.put(norms).position(0);
     }
 
-    /* ==================== STYLIZED MOBA RIM + SPECULAR SHADER ==================== */
+    /* ==================== 1) STYLIZED 3D RIM + SPECULAR SHADER ==================== */
     public static final class Shader3D {
         private static final String VS =
                 "uniform mat4 uMVP;" +
@@ -85,13 +87,6 @@ public final class Mesh3D {
             hNorm = GLES20.glGetAttribLocation(program, "aNorm");
         }
 
-        private static int compile(int type, String src) {
-            int sh = GLES20.glCreateShader(type);
-            GLES20.glShaderSource(sh, src);
-            GLES20.glCompileShader(sh);
-            return sh;
-        }
-
         public void use(float cx, float cy, float cz) {
             GLES20.glUseProgram(program);
             GLES20.glUniform3f(hCamPos, cx, cy, cz);
@@ -110,7 +105,108 @@ public final class Mesh3D {
         }
     }
 
-    /* ==================== PROCEDURAL 3D PRIMITIVE BUILDERS ==================== */
+    /* ==================== 2) TEXTURED FRAME-BY-FRAME SPRITE BILLBOARD SHADER ==================== */
+    public static final class SpriteShader {
+        private static final String VS =
+                "uniform mat4 uMVP;" +
+                "uniform vec4 uUvRect;" + // x=u0, y=uWidth, z=flipX (0 or 1), w=unused
+                "attribute vec3 aPos;" +
+                "attribute vec2 aUv;" +
+                "varying vec2 vUv;" +
+                "void main(){" +
+                "  float uLocal = mix(aUv.x, 1.0 - aUv.x, uUvRect.z);" +
+                "  vUv = vec2(uUvRect.x + uLocal * uUvRect.y, aUv.y);" +
+                "  gl_Position = uMVP * vec4(aPos, 1.0);" +
+                "}";
+
+        private static final String FS =
+                "precision mediump float;" +
+                "uniform sampler2D uTex;" +
+                "uniform vec4 uTint;" +
+                "varying vec2 vUv;" +
+                "void main(){" +
+                "  vec4 tex = texture2D(uTex, vUv);" +
+                "  if (tex.a < 0.14) discard;" +
+                "  gl_FragColor = vec4(tex.rgb * uTint.rgb, tex.a * uTint.a);" +
+                "}";
+
+        public final int program;
+        public final int hMVP, hUvRect, hTex, hTint, hPos, hUv;
+        private final FloatBuffer quadPos, quadUv;
+
+        public SpriteShader() {
+            int vs = compile(GLES20.GL_VERTEX_SHADER, VS);
+            int fs = compile(GLES20.GL_FRAGMENT_SHADER, FS);
+            program = GLES20.glCreateProgram();
+            GLES20.glAttachShader(program, vs);
+            GLES20.glAttachShader(program, fs);
+            GLES20.glLinkProgram(program);
+            hMVP = GLES20.glGetUniformLocation(program, "uMVP");
+            hUvRect = GLES20.glGetUniformLocation(program, "uUvRect");
+            hTex = GLES20.glGetUniformLocation(program, "uTex");
+            hTint = GLES20.glGetUniformLocation(program, "uTint");
+            hPos = GLES20.glGetAttribLocation(program, "aPos");
+            hUv = GLES20.glGetAttribLocation(program, "aUv");
+
+            // Upright billboard quad anchored at bottom-center (y: 0..1, x: -0.5..0.5)
+            float[] pos = {
+                    -0.5f, 0f, 0f,  0.5f, 0f, 0f,  0.5f, 1f, 0f,
+                    -0.5f, 0f, 0f,  0.5f, 1f, 0f, -0.5f, 1f, 0f
+            };
+            float[] uv = {
+                    0f, 1f,  1f, 1f,  1f, 0f,
+                    0f, 1f,  1f, 0f,  0f, 0f
+            };
+            quadPos = ByteBuffer.allocateDirect(pos.length * 4).order(ByteOrder.nativeOrder()).asFloatBuffer();
+            quadPos.put(pos).position(0);
+            quadUv = ByteBuffer.allocateDirect(uv.length * 4).order(ByteOrder.nativeOrder()).asFloatBuffer();
+            quadUv.put(uv).position(0);
+        }
+
+        public static int uploadTexture(Bitmap bmp) {
+            if (bmp == null) return 0;
+            int[] ids = new int[1];
+            GLES20.glGenTextures(1, ids, 0);
+            GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, ids[0]);
+            GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MIN_FILTER, GLES20.GL_LINEAR);
+            GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MAG_FILTER, GLES20.GL_LINEAR);
+            GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_S, GLES20.GL_CLAMP_TO_EDGE);
+            GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_T, GLES20.GL_CLAMP_TO_EDGE);
+            GLUtils.texImage2D(GLES20.GL_TEXTURE_2D, 0, bmp, 0);
+            return ids[0];
+        }
+
+        public void use() {
+            GLES20.glUseProgram(program);
+            GLES20.glActiveTexture(GLES20.GL_TEXTURE0);
+            GLES20.glUniform1i(hTex, 0);
+            GLES20.glEnableVertexAttribArray(hPos);
+            GLES20.glEnableVertexAttribArray(hUv);
+        }
+
+        public void drawFrame(int texId, float[] mvp, int frameIdx, int totalFrames, boolean flipX,
+                              float tr, float tg, float tb, float ta) {
+            if (texId == 0) return;
+            float uW = 1f / Math.max(1, totalFrames);
+            float u0 = (frameIdx % Math.max(1, totalFrames)) * uW;
+            GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, texId);
+            GLES20.glUniformMatrix4fv(hMVP, 1, false, mvp, 0);
+            GLES20.glUniform4f(hUvRect, u0, uW, flipX ? 1f : 0f, 0f);
+            GLES20.glUniform4f(hTint, tr, tg, tb, ta);
+            GLES20.glVertexAttribPointer(hPos, 3, GLES20.GL_FLOAT, false, 0, quadPos);
+            GLES20.glVertexAttribPointer(hUv, 2, GLES20.GL_FLOAT, false, 0, quadUv);
+            GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, 6);
+        }
+    }
+
+    private static int compile(int type, String src) {
+        int sh = GLES20.glCreateShader(type);
+        GLES20.glShaderSource(sh, src);
+        GLES20.glCompileShader(sh);
+        return sh;
+    }
+
+    /* ==================== PROCEDURAL 3D PRIMITIVES ==================== */
     private static void addTri(List<Float> v, List<Float> n,
                                float x1, float y1, float z1,
                                float x2, float y2, float z2,

@@ -1,25 +1,38 @@
 package com.hendroatmoko.dawnoflegends3d;
 
+import android.graphics.Bitmap;
 import android.opengl.GLES20;
 import android.opengl.GLSurfaceView;
 import android.opengl.Matrix;
+
+import com.hendroatmoko.dawnoflegends3d.core.DamageCalculator;
+import com.hendroatmoko.dawnoflegends3d.core.SpriteAtlas;
+import com.hendroatmoko.dawnoflegends3d.data.HeroData;
+
+import java.util.HashMap;
+import java.util.Map;
 
 import javax.microedition.khronos.egl.EGLConfig;
 import javax.microedition.khronos.opengles.GL10;
 
 /**
- * Pure Native OpenGL ES 2.0 3D Renderer (AAA Stylized Rim+Specular Lighting):
- * - Live 3D Hero Pedestal Showcase on Home Screen
- * - Minimap Drag-to-Pan Camera System (just like Mobile Legends!)
- * - High-Detail Articulated 3D Heroes (Skin-Aware), Armored Minions, Buff Golems & Lord of Dawn
+ * Pure Native OpenGL ES 2.0 Hybrid 3D + Textured Frame-by-Frame Sprite Renderer (v3.0.0):
+ * - Renders 6-Frame Animated Hero Spritesheets (Tank, Assassin, Mage, Marksman, Fighter, Support)
+ * - Renders Sliced Turret & Minion Sprites on a Full 3D Arena with Rim+Specular Lighting
+ * - Live Animated Hero Pedestal Showcase on Home Screen
+ * - Minimap Drag-to-Pan Camera System (Mobile Legends style)
  */
 public final class MobaRenderer implements GLSurfaceView.Renderer {
 
     private final GameWorld world;
+    private final SpriteAtlas atlas;
     private final Runnable hudInvalidator;
 
     private Mesh3D.Shader3D shader;
+    private Mesh3D.SpriteShader spriteShader;
     private Mesh3D mCube, mPlane, mDisc, mCyl, mTaper, mCone, mOcta, mSphere, mRing, mArc;
+
+    private final Map<String, Integer> texMap = new HashMap<>();
 
     private final float[] projM = new float[16];
     private final float[] viewM = new float[16];
@@ -36,8 +49,9 @@ public final class MobaRenderer implements GLSurfaceView.Renderer {
 
     private static final float[][] ZOOM_VALS = {{20f, 18f}, {26.5f, 22.5f}, {15.5f, 13.5f}};
 
-    public MobaRenderer(GameWorld world, Runnable hudInvalidator) {
+    public MobaRenderer(GameWorld world, SpriteAtlas atlas, Runnable hudInvalidator) {
         this.world = world;
+        this.atlas = atlas;
         this.hudInvalidator = hudInvalidator;
     }
 
@@ -49,6 +63,8 @@ public final class MobaRenderer implements GLSurfaceView.Renderer {
         GLES20.glBlendFunc(GLES20.GL_SRC_ALPHA, GLES20.GL_ONE_MINUS_SRC_ALPHA);
 
         shader = new Mesh3D.Shader3D();
+        spriteShader = new Mesh3D.SpriteShader();
+
         mCube = Mesh3D.createCube();
         mPlane = Mesh3D.createPlane();
         mDisc = Mesh3D.createDisc(18);
@@ -59,6 +75,17 @@ public final class MobaRenderer implements GLSurfaceView.Renderer {
         mSphere = Mesh3D.createSphere(8, 12);
         mRing = Mesh3D.createRing(28, 0.84f, 0f, (float) (Math.PI * 2));
         mArc = Mesh3D.createRing(16, 0.56f, (float) (-Math.PI * 0.45), (float) (Math.PI * 0.90));
+
+        // Upload sliced spritesheets & UI sprites as GPU textures on GL thread
+        texMap.clear();
+        if (atlas != null) {
+            for (Map.Entry<String, Bitmap> e : atlas.heroSheets.entrySet()) {
+                texMap.put("hero_" + e.getKey(), Mesh3D.SpriteShader.uploadTexture(e.getValue()));
+            }
+            for (Map.Entry<String, Bitmap> e : atlas.uiSprites.entrySet()) {
+                texMap.put("ui_" + e.getKey(), Mesh3D.SpriteShader.uploadTexture(e.getValue()));
+            }
+        }
         lastNs = System.nanoTime();
     }
 
@@ -117,16 +144,23 @@ public final class MobaRenderer implements GLSurfaceView.Renderer {
 
                 GLES20.glClearColor(0.05f, 0.09f, 0.17f, 1f);
                 GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT | GLES20.GL_DEPTH_BUFFER_BIT);
-                shader.use(camX, camY, camZ);
 
+                // PASS 1: 3D Arena, Ground Rings, Nexus, Jungle Bosses, Projectiles & VFX
+                shader.use(camX, camY, camZ);
                 drawArena();
-                drawTurrets();
+                drawTurretBasesAndNexus();
                 drawJungle();
-                drawMinions();
-                drawHeroes();
+                drawUnitGroundRings();
                 drawAimIndicator();
                 drawProjectiles();
                 drawVfx();
+
+                // PASS 2: Crisp Sliced Spritesheet Billboards (Turrets, Minions & 6 Animated Heroes!)
+                spriteShader.use();
+                drawTurretSprites();
+                drawMinionSprites();
+                drawHeroSprites();
+
                 projectHudPoints();
             }
         }
@@ -134,40 +168,90 @@ public final class MobaRenderer implements GLSurfaceView.Renderer {
         if (hudInvalidator != null) hudInvalidator.run();
     }
 
-    /* ==================== HOME SCREEN 3D HERO PEDESTAL SHOWCASE ==================== */
+    /* ==================== HOME SCREEN 3D PEDESTAL + ANIMATED HERO SPRITE ==================== */
     private void drawHomeShowcase() {
-        float cX = 0.2f, cY = 2.55f, cZ = 5.4f;
-        Matrix.setLookAtM(viewM, 0, cX, cY, cZ, 0.0f, 1.35f, 0f, 0f, 1f, 0f);
+        float cX = 0.0f, cY = 2.35f, cZ = 5.6f;
+        Matrix.setLookAtM(viewM, 0, cX, cY, cZ, 0.0f, 1.45f, 0f, 0f, 1f, 0f);
         Matrix.multiplyMM(vpM, 0, projM, 0, viewM, 0);
 
-        GLES20.glClearColor(0.06f, 0.11f, 0.22f, 1f);
+        GLES20.glClearColor(0.05f, 0.10f, 0.21f, 1f);
         GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT | GLES20.GL_DEPTH_BUFFER_BIT);
         shader.use(cX, cY, cZ);
 
         // Glowing Celestial Pedestal & Orbiting Runes
-        drawMesh(mPlane, 0, -0.35f, 0, 0, 0, 0, 32, 1, 32, 0x0C1A33, 1f, 0f);
-        drawMesh(mCyl, 0, -0.15f, 0, 0, showcaseTime * 10f, 0, 3.6f, 0.3f, 3.6f, 0x1E3A5F, 1f, 0.1f);
-        drawMesh(mCyl, 0, 0.03f, 0, 0, -showcaseTime * 14f, 0, 2.75f, 0.12f, 2.75f, 0x334155, 1f, 0.1f);
-        drawMesh(mRing, 0, 0.10f, 0, 0, showcaseTime * 28f, 0, 1.65f, 1, 1.65f, 0x38BDF8, 0.85f, 0.95f);
-        drawMesh(mRing, 0, 0.12f, 0, 0, -showcaseTime * 20f, 0, 2.25f, 1, 2.25f, 0xFACC15, 0.55f, 0.9f);
+        HeroData hd = world.db.getHero(world.selectedHeroId);
+        int auraCol = hd != null ? hd.colorHex : 0x38BDF8;
+        int accentCol = hd != null ? hd.accentHex : 0xFACC15;
+        if (world.profile != null && hd != null) {
+            GameDefs.ShopSkinDef sk = world.profile.getEquippedSkinForHero(hd.id);
+            if (sk != null) { auraCol = sk.colorOverride; accentCol = sk.accentOverride; }
+        }
+
+        drawMesh(mPlane, 0, -0.35f, 0, 0, 0, 0, 34, 1, 34, 0x0A152B, 1f, 0f);
+        drawMesh(mCyl, 0, -0.15f, 0, 0, showcaseTime * 10f, 0, 3.8f, 0.3f, 3.8f, 0x1E3A5F, 1f, 0.1f);
+        drawMesh(mCyl, 0, 0.03f, 0, 0, -showcaseTime * 14f, 0, 2.85f, 0.12f, 2.85f, 0x334155, 1f, 0.1f);
+        drawMesh(mRing, 0, 0.10f, 0, 0, showcaseTime * 28f, 0, 1.70f, 1, 1.70f, auraCol, 0.90f, 0.95f);
+        drawMesh(mRing, 0, 0.12f, 0, 0, -showcaseTime * 20f, 0, 2.35f, 1, 2.35f, accentCol, 0.65f, 0.92f);
+        drawMesh(mDisc, 0, 0.095f, 0, 0, 0, 0, 1.15f, 1, 1.15f, 0x020617, 0.45f, 0f);
 
         // Orbiting Floating Crystals in Background
         for (int i = 0; i < 8; i++) {
             double a = showcaseTime * 0.45 + i * 0.785;
-            float ox = (float) Math.cos(a) * 3.8f;
-            float oz = (float) Math.sin(a) * 3.8f - 1.2f;
-            float oy = 1.2f + (float) Math.sin(showcaseTime * 1.8 + i) * 0.55f;
-            drawMesh(mOcta, ox, oy, oz, 0, showcaseTime * 90f, 0, 0.24f, 0.42f, 0.24f, (i % 2 == 0) ? 0x38BDF8 : 0xFDE047, 0.8f, 1f);
+            float ox = (float) Math.cos(a) * 3.9f;
+            float oz = (float) Math.sin(a) * 3.9f - 1.2f;
+            float oy = 1.25f + (float) Math.sin(showcaseTime * 1.8 + i) * 0.55f;
+            drawMesh(mOcta, ox, oy, oz, 0, showcaseTime * 90f, 0, 0.24f, 0.42f, 0.24f, (i % 2 == 0) ? auraCol : accentCol, 0.85f, 1f);
         }
 
-        // Featured Hero rotating proudly on pedestal!
-        GameWorld.Hero demo = new GameWorld.Hero();
-        demo.heroId = world.selectedHeroId != null ? world.selectedHeroId : "valen";
-        demo.team = "blue";
-        demo.isPlayer = true;
-        demo.x = 0; demo.z = 0;
-        demo.rotY = (float) Math.sin(showcaseTime * 0.55f) * 0.55f;
-        drawSingleHero(demo, true);
+        // Animated 6-Frame Hero Sprite standing proudly on pedestal!
+        if (hd != null) {
+            spriteShader.use();
+            int texId = getTex("hero_" + hd.archetype);
+            // Cycle Showcase Animation: Idle(0,1) -> Walk(2,3) -> Attack(4) -> Skill VFX(5)
+            float cyc = showcaseTime % 4.8f;
+            int frame;
+            if (cyc < 1.8f) frame = ((int) (showcaseTime * 3f)) % 2;
+            else if (cyc < 3.0f) frame = 2 + (((int) (showcaseTime * 5f)) % 2);
+            else if (cyc < 3.9f) frame = 4;
+            else frame = 5;
+
+            float bob = (float) Math.sin(showcaseTime * 3.2f) * 0.05f;
+            float[] tint = getSkinTint(hd.id, true, 1f);
+            drawBillboard(texId, 0f, 0.10f + bob, 0f, 3.05f, 3.05f, frame, 6, false, cX, cZ, 0f, tint[0], tint[1], tint[2], 1f);
+        }
+    }
+
+    private int getTex(String key) {
+        Integer id = texMap.get(key);
+        return id != null ? id : 0;
+    }
+
+    private float[] getSkinTint(String heroId, boolean isPlayer, float alpha) {
+        if (isPlayer && world.profile != null) {
+            GameDefs.ShopSkinDef sk = world.profile.getEquippedSkinForHero(heroId);
+            if (sk != null) {
+                float r = 0.72f + 0.28f * (((sk.colorOverride >> 16) & 0xFF) / 255f);
+                float g = 0.72f + 0.28f * (((sk.colorOverride >> 8) & 0xFF) / 255f);
+                float b = 0.72f + 0.28f * ((sk.colorOverride & 0xFF) / 255f);
+                return new float[]{r, g, b, alpha};
+            }
+        }
+        return new float[]{1f, 1f, 1f, alpha};
+    }
+
+    private void drawBillboard(int texId, float x, float y, float z, float w, float h,
+                               int frameIdx, int totalFrames, boolean flipX,
+                               float eyeX, float eyeZ, float tiltPitchDeg,
+                               float tr, float tg, float tb, float ta) {
+        if (texId == 0) return;
+        float yawDeg = (float) Math.toDegrees(Math.atan2(eyeX - x, eyeZ - z));
+        Matrix.setIdentityM(modelM, 0);
+        Matrix.translateM(modelM, 0, x, y, z);
+        Matrix.rotateM(modelM, 0, yawDeg, 0, 1, 0);
+        if (tiltPitchDeg != 0f) Matrix.rotateM(modelM, 0, tiltPitchDeg, 1, 0, 0);
+        Matrix.scaleM(modelM, 0, w, h, 1f);
+        Matrix.multiplyMM(mvpM, 0, vpM, 0, modelM, 0);
+        spriteShader.drawFrame(texId, mvpM, frameIdx, totalFrames, flipX, tr, tg, tb, ta);
     }
 
     private void drawMesh(Mesh3D mesh, float x, float y, float z, float rx, float ry, float rz,
@@ -185,12 +269,13 @@ public final class MobaRenderer implements GLSurfaceView.Renderer {
         shader.draw(mesh, mvpM, modelM, r, g, b, alpha, emissive);
     }
 
+    /* ==================== ARENA & 3D STRUCTURES ==================== */
     private void drawArena() {
         drawMesh(mPlane, 0, 0, 0, 0, 0, 0, 118, 1, 118, 0x2A5532, 1f, 0f);
         float rip = 0.24f + 0.14f * (float) Math.sin(world.time * 2.5f);
         drawMesh(mPlane, 0, 0.04f, 0, 0, 45f, 0, 134, 1, 7.8f, 0x0EA5E9, 0.92f, rip);
 
-        // Stone-Paved Lanes + Golden Curb Lines
+        // Stone-Paved Lanes
         drawMesh(mPlane, 0, 0.07f, 0, 0, -45f, 0, 120, 1, 7.2f, 0x9C8B70, 1f, 0f);
         drawMesh(mPlane, -42, 0.07f, 0, 0, 90f, 0, 88, 1, 7.2f, 0x9C8B70, 1f, 0f);
         drawMesh(mPlane, 0, 0.07f, -42, 0, 0f, 0, 88, 1, 7.2f, 0x9C8B70, 1f, 0f);
@@ -229,7 +314,7 @@ public final class MobaRenderer implements GLSurfaceView.Renderer {
         }
     }
 
-    private void drawTurrets() {
+    private void drawTurretBasesAndNexus() {
         for (GameWorld.Turret t : world.turrets) {
             if (!t.alive) continue;
             boolean blue = "blue".equals(t.team);
@@ -238,7 +323,7 @@ public final class MobaRenderer implements GLSurfaceView.Renderer {
             float bob = (float) Math.sin(world.time * 3f) * 0.16f;
             float spin = world.time * 95f;
 
-            drawMesh(mDisc, t.x, 0.08f, t.z, 0, 0, 0, t.radius * 1.15f, 1, t.radius * 1.15f, 0x050A0E, 0.42f, 0f);
+            drawMesh(mDisc, t.x, 0.08f, t.z, 0, 0, 0, t.radius * 1.18f, 1, t.radius * 1.18f, 0x050A0E, 0.44f, 0f);
             if (t.nexus) {
                 drawMesh(mCyl, t.x, 0.45f, t.z, 0, 0, 0, 7.2f, 0.9f, 7.2f, stoneHex, 1f, 0f);
                 drawMesh(mRing, t.x, 1.0f, t.z, 0, spin * 0.4f, 0, 2.8f, 1, 2.8f, 0xFACC15, 1f, 0.5f);
@@ -247,10 +332,7 @@ public final class MobaRenderer implements GLSurfaceView.Renderer {
                     drawMesh(mSphere, t.x, 2.2f, t.z, 0, world.time * 32f, 0, 8.2f, 6.2f, 8.2f, teamHex, 0.22f, 0.9f);
                 }
             } else {
-                drawMesh(mCyl, t.x, 0.34f, t.z, 0, 0, 0, 3.7f, 0.68f, 3.7f, stoneHex, 1f, 0f);
-                drawMesh(mTaper, t.x, 2.0f, t.z, 0, 0, 0, 2.35f, 2.85f, 2.35f, stoneHex, 1f, 0f);
-                drawMesh(mRing, t.x, 3.45f, t.z, 0, -spin * 0.5f, 0, 1.35f, 1, 1.35f, 0xFACC15, 1f, 0.45f);
-                drawMesh(mOcta, t.x, 4.35f + bob, t.z, 0, spin, 0, 1.48f, 1.9f, 1.48f, teamHex, 1f, 0.88f);
+                drawMesh(mCyl, t.x, 0.22f, t.z, 0, 0, 0, 3.4f, 0.44f, 3.4f, stoneHex, 1f, 0f);
             }
 
             float ringAlpha = 0.16f;
@@ -277,42 +359,30 @@ public final class MobaRenderer implements GLSurfaceView.Renderer {
             drawMesh(mDisc, j.x, 0.08f, j.z, 0, 0, 0, j.radius * 1.15f, 1, j.radius * 1.15f, 0x050A0E, 0.45f, 0f);
 
             if ("lord".equals(j.mobKind)) {
-                // Towering Detailed Lord of Dawn Boss!
                 drawMesh(mRing, j.x, 0.12f, j.z, 0, world.time * 42f, 0, 2.8f, 1, 2.8f, 0xF59E0B, 0.72f, 0.95f);
                 drawMesh(mRing, j.x, 0.13f, j.z, 0, -world.time * 28f, 0, 2.15f, 1, 2.15f, 0xEF4444, 0.55f, 0.95f);
-                // Armored Legs + Knee Spikes + Boots
                 drawMesh(mCyl, j.x - rx * 0.58f, 0.75f, j.z - rz * 0.58f, 0, deg, 0, 0.72f, 1.5f, 0.72f, 0x18181B, 1f, 0f);
                 drawMesh(mCyl, j.x + rx * 0.58f, 0.75f, j.z + rz * 0.58f, 0, deg, 0, 0.72f, 1.5f, 0.72f, 0x18181B, 1f, 0f);
-                drawMesh(mOcta, j.x - rx * 0.58f + fx * 0.34f, 0.92f, j.z - rz * 0.58f + fz * 0.34f, 0, deg, 0, 0.38f, 0.45f, 0.35f, 0xF59E0B, 1f, 0.35f);
-                drawMesh(mOcta, j.x + rx * 0.58f + fx * 0.34f, 0.92f, j.z + rz * 0.58f + fz * 0.34f, 0, deg, 0, 0.38f, 0.45f, 0.35f, 0xF59E0B, 1f, 0.35f);
-                // Waist Belt + Obsidian Chestplate + Glowing Molten Core
                 drawMesh(mCyl, j.x, 1.52f + bob, j.z, 0, deg, 0, 1.82f, 0.32f, 1.38f, 0xF59E0B, 1f, 0.25f);
                 drawMesh(mTaper, j.x, 2.30f + bob, j.z, swing * 16f, deg + swing * 24f, 0, 2.35f, 1.52f, 1.68f, 0x18181B, 1f, 0f);
                 drawMesh(mOcta, j.x + fx * 0.78f, 2.34f + bob, j.z + fz * 0.78f, 0, deg, 0, 0.92f, 1.22f, 0.55f, 0xFF6B00, 1f, 1f);
-                // Massive Spiked Obsidian-Gold Pauldrons
                 drawMesh(mSphere, j.x - rx * 1.22f, 2.92f + bob, j.z - rz * 1.22f, 0, deg, 0, 1.18f, 1.05f, 1.18f, 0x27272A, 1f, 0f);
                 drawMesh(mSphere, j.x + rx * 1.22f, 2.92f + bob, j.z + rz * 1.22f, 0, deg, 0, 1.18f, 1.05f, 1.18f, 0x27272A, 1f, 0f);
                 drawMesh(mCone, j.x - rx * 1.48f, 3.48f + bob, j.z - rz * 1.48f, 0, deg, 30f, 0.34f, 0.85f, 0.34f, 0xF59E0B, 1f, 0.4f);
                 drawMesh(mCone, j.x + rx * 1.48f, 3.48f + bob, j.z + rz * 1.48f, 0, deg, -30f, 0.34f, 0.85f, 0.34f, 0xF59E0B, 1f, 0.4f);
-                // Multi-Strip Ragged Crimson Cape
                 drawMesh(mCube, j.x - fx * 0.82f, 1.85f + bob, j.z - fz * 0.82f, 16f + swing * 14f, deg, 0, 1.85f, 2.4f, 0.1f, 0x7F1D1D, 1f, 0f);
-                // Crowned Horned Helm + Fiery Glowing Eyes
                 drawMesh(mCyl, j.x, 3.42f + bob, j.z, 0, deg, 0, 0.94f, 0.78f, 0.94f, 0x18181B, 1f, 0f);
                 drawMesh(mRing, j.x, 3.80f + bob, j.z, 0, deg, 0, 0.52f, 1, 0.52f, 0xF59E0B, 1f, 0.55f);
                 drawMesh(mCone, j.x - rx * 0.38f, 4.08f + bob, j.z - rz * 0.38f, 0, deg, 24f, 0.25f, 0.86f, 0.25f, 0xF59E0B, 1f, 0.45f);
                 drawMesh(mCone, j.x + rx * 0.38f, 4.08f + bob, j.z + rz * 0.38f, 0, deg, -24f, 0.25f, 0.86f, 0.25f, 0xF59E0B, 1f, 0.45f);
                 drawMesh(mCube, j.x - rx * 0.16f + fx * 0.45f, 3.46f + bob, j.z - rz * 0.16f + fz * 0.45f, 0, deg, 0, 0.16f, 0.08f, 0.1f, 0xFEF08A, 1f, 1f);
                 drawMesh(mCube, j.x + rx * 0.16f + fx * 0.45f, 3.46f + bob, j.z + rz * 0.16f + fz * 0.45f, 0, deg, 0, 0.16f, 0.08f, 0.1f, 0xFEF08A, 1f, 1f);
-                // Arms + Colossal Molten Greatsword with Crossguard
-                drawMesh(mCyl, j.x - rx * 1.24f + fx * 0.22f, 2.2f + bob, j.z - rz * 1.24f + fz * 0.22f, -20f, deg, 0, 0.45f, 1.35f, 0.45f, 0x27272A, 1f, 0f);
-                drawMesh(mCyl, j.x + rx * 1.24f + fx * 0.35f, 2.25f + bob, j.z + rz * 1.24f + fz * 0.35f, -35f, deg, 0, 0.45f, 1.35f, 0.45f, 0x27272A, 1f, 0f);
                 float swPitch = atkP > 0 ? (-68f + (1f - atkP) * 150f) : 42f;
                 float sx = j.x + rx * 1.28f + fx * (0.95f + swing * 0.65f);
                 float sz = j.z + rz * 1.28f + fz * (0.95f + swing * 0.65f);
                 drawMesh(mCube, sx, 2.40f + bob, sz, swPitch, deg, 0, 0.40f, 3.25f, 0.14f, 0xFF6B00, 1f, 1f);
                 drawMesh(mCube, sx, 1.55f + bob, sz, swPitch, deg, 0, 1.05f, 0.22f, 0.26f, 0xF59E0B, 1f, 0.4f);
             } else {
-                // Elemental Stone Buff Golem
                 int col = "bluebuff".equals(j.mobKind) ? 0x38BDF8 : 0xEF4444;
                 drawMesh(mRing, j.x, 0.12f, j.z, 0, world.time * 30f, 0, 1.55f, 1, 1.55f, col, 0.55f, 0.9f);
                 drawMesh(mCube, j.x - rx * 0.42f, 0.38f, j.z - rz * 0.42f, 0, deg, 0, 0.42f, 0.76f, 0.44f, 0x334155, 1f, 0f);
@@ -320,8 +390,6 @@ public final class MobaRenderer implements GLSurfaceView.Renderer {
                 drawMesh(mOcta, j.x, 1.42f + bob, j.z, 0, deg, 0, 1.95f, 1.8f, 1.65f, 0x334155, 1f, 0f);
                 drawMesh(mOcta, j.x + fx * 0.68f, 1.45f + bob, j.z + fz * 0.68f, 0, deg, 0, 0.82f, 0.85f, 0.65f, col, 1f, 0.98f);
                 drawMesh(mCube, j.x, 2.30f + bob, j.z, 0, deg, 0, 0.68f, 0.52f, 0.62f, 0x475569, 1f, 0f);
-                drawMesh(mCube, j.x - rx * 0.14f + fx * 0.33f, 2.32f + bob, j.z - rz * 0.14f + fz * 0.33f, 0, deg, 0, 0.12f, 0.08f, 0.08f, col, 1f, 1f);
-                drawMesh(mCube, j.x + rx * 0.14f + fx * 0.33f, 2.32f + bob, j.z + rz * 0.14f + fz * 0.33f, 0, deg, 0, 0.12f, 0.08f, 0.08f, col, 1f, 1f);
                 drawMesh(mCone, j.x, 2.82f + bob, j.z, 0, deg, 0, 0.46f, 0.78f, 0.46f, col, 1f, 0.92f);
                 drawMesh(mCube, j.x + rx * 1.1f, 1.25f + bob + swing * 0.45f, j.z + rz * 1.1f, -swing * 72f, deg, 0, 0.46f, 1.22f, 0.46f, 0x475569, 1f, 0f);
                 drawMesh(mCube, j.x - rx * 1.1f, 1.25f + bob + swing * 0.45f, j.z - rz * 1.1f, -swing * 72f, deg, 0, 0.46f, 1.22f, 0.46f, 0x475569, 1f, 0f);
@@ -329,195 +397,99 @@ public final class MobaRenderer implements GLSurfaceView.Renderer {
         }
     }
 
-    private void drawMinions() {
+    private void drawUnitGroundRings() {
+        for (GameWorld.Minion m : world.minions) {
+            if (!m.alive) continue;
+            drawMesh(mDisc, m.x, 0.08f, m.z, 0, 0, 0, m.isSiege ? 0.72f : 0.52f, 1, m.isSiege ? 0.72f : 0.52f, 0x050A0E, 0.36f, 0f);
+        }
+        for (GameWorld.Hero h : world.heroes) {
+            if (!h.alive) continue;
+            boolean blue = "blue".equals(h.team);
+            boolean tank = "tank".equals(h.archetype);
+            drawMesh(mDisc, h.x, 0.085f, h.z, 0, 0, 0, tank ? 0.96f : 0.80f, 1, tank ? 0.96f : 0.80f, 0x04070D, 0.45f, 0f);
+            int ringCol = h.isPlayer ? 0xFACC15 : (blue ? 0x38BDF8 : 0xF87171);
+            drawMesh(mRing, h.x, 0.10f, h.z, 0, 0, 0, 1.18f, 1, 1.18f, ringCol, h.isPlayer ? 0.94f : 0.68f, 0.9f);
+            if (h.shieldHp > 1f) {
+                drawMesh(mRing, h.x, 0.13f, h.z, 0, world.time * 75f, 0, 1.45f, 1, 1.45f, 0x7DD3FC, 0.75f, 1f);
+            }
+            if (h.concealTimer > 0f) {
+                drawMesh(mRing, h.x, 0.14f, h.z, 0, -world.time * 95f, 0, 1.55f, 1, 1.55f, 0xA855F7, 0.82f, 1f);
+            }
+            if (h.recallTimer > 0f) {
+                drawMesh(mRing, h.x, 0.15f, h.z, 0, world.time * 180f, 0, 1.72f, 1, 1.72f, 0x38BDF8, 0.90f, 1f);
+            }
+        }
+    }
+
+    /* ==================== PASS 2: TEXTURED SPRITE BILLBOARDS ==================== */
+    private void drawTurretSprites() {
+        int blueTex = getTex("ui_turret_blue");
+        int redTex = getTex("ui_turret_red");
+        for (GameWorld.Turret t : world.turrets) {
+            if (!t.alive || t.nexus) continue;
+            int tex = "blue".equals(t.team) ? blueTex : redTex;
+            float bob = (float) Math.sin(world.time * 2.2f + t.uid) * 0.05f;
+            drawBillboard(tex, t.x, 0.35f + bob, t.z, 3.8f, 4.9f, 0, 1, false, camX, camZ, -18f, 1f, 1f, 1f, 1f);
+        }
+    }
+
+    private void drawMinionSprites() {
+        int mBlue = getTex("ui_minion_blue");
+        int mRed = getTex("ui_minion_red");
+        int mSiege = getTex("ui_minion_siege");
+        int mArcher = getTex("ui_minion_archer");
         for (GameWorld.Minion m : world.minions) {
             if (!m.alive) continue;
             boolean blue = "blue".equals(m.team);
-            int col = blue ? 0x2563EB : 0xDC2626;
-            int trim = blue ? 0x38BDF8 : 0xFCA5A5;
-            float hop = Math.abs((float) Math.sin(world.time * 9f + m.uid)) * 0.09f;
-            float deg = (float) Math.toDegrees(m.rotY);
-            float fx = (float) Math.sin(m.rotY), fz = (float) Math.cos(m.rotY);
-            float rx = fz, rz = -fx;
+            int tex;
+            float sz;
+            if (m.isSiege) { tex = mSiege; sz = 2.05f; }
+            else if (m.isRanged) { tex = mArcher; sz = 1.65f; }
+            else { tex = blue ? mBlue : mRed; sz = 1.62f; }
 
-            drawMesh(mDisc, m.x, 0.08f, m.z, 0, 0, 0, 0.52f, 1, 0.52f, 0x050A0E, 0.36f, 0f);
-            drawMesh(mTaper, m.x, 0.48f + hop, m.z, 0, deg, 0, 0.74f, 0.86f, 0.74f, col, 1f, 0f);
-            drawMesh(mCube, m.x, 0.86f + hop, m.z, 0, deg, 0, 0.78f, 0.16f, 0.38f, 0xCBD5E1, 1f, 0.1f);
-            drawMesh(mSphere, m.x, 1.08f + hop, m.z, 0, deg, 0, 0.46f, 0.46f, 0.46f, 0xCBD5E1, 1f, 0f);
-            drawMesh(mCube, m.x + fx * 0.22f, 1.09f + hop, m.z + fz * 0.22f, 0, deg, 0, 0.22f, 0.07f, 0.08f, m.isRanged ? 0xFDE047 : trim, 1f, 1f);
-
-            if (m.isRanged) {
-                drawMesh(mCone, m.x, 1.44f + hop, m.z, 0, deg, 0, 0.52f, 0.44f, 0.52f, col, 1f, 0.1f);
-                drawMesh(mCyl, m.x + rx * 0.38f + fx * 0.18f, 0.78f + hop, m.z + rz * 0.38f + fz * 0.18f, 0, deg, 0, 0.06f, 1.15f, 0.06f, 0xFACC15, 1f, 0.25f);
-                drawMesh(mOcta, m.x + rx * 0.38f + fx * 0.18f, 1.40f + hop, m.z + rz * 0.38f + fz * 0.18f, 0, world.time * 180f, 0, 0.24f, 0.24f, 0.24f, 0xFDE047, 1f, 1f);
-            } else {
-                drawMesh(mCube, m.x - rx * 0.38f + fx * 0.24f, 0.68f + hop, m.z - rz * 0.38f + fz * 0.24f, 0, deg, 0, 0.44f, 0.58f, 0.1f, col, 1f, 0.1f);
-                drawMesh(mCube, m.x + rx * 0.38f + fx * 0.28f, 0.84f + hop, m.z + rz * 0.38f + fz * 0.28f, 32f, deg, 0, 0.1f, 0.76f, 0.05f, 0xE2E8F0, 1f, 0.3f);
-            }
+            float hop = Math.abs((float) Math.sin(world.time * 9f + m.uid)) * 0.12f;
+            boolean flip = Math.sin(m.rotY) < -0.05;
+            // Subtle team tint on shared siege/archer sprites so ally vs enemy is unmistakable
+            float tr = (m.isSiege || m.isRanged) ? (blue ? 0.78f : 1.0f) : 1f;
+            float tg = (m.isSiege || m.isRanged) ? (blue ? 0.92f : 0.74f) : 1f;
+            float tb = (m.isSiege || m.isRanged) ? (blue ? 1.0f : 0.74f) : 1f;
+            drawBillboard(tex, m.x, 0.08f + hop, m.z, sz, sz, 0, 1, flip, camX, camZ, -22f, tr, tg, tb, 1f);
         }
     }
 
-    private void drawHeroes() {
+    private void drawHeroSprites() {
         for (GameWorld.Hero h : world.heroes) {
             if (!h.alive) continue;
-            drawSingleHero(h, false);
-        }
-    }
-
-    private void drawSingleHero(GameWorld.Hero h, boolean isShowcase) {
-        GameDefs.HeroDef def = GameDefs.HEROES.get(h.heroId);
-        int mainColor = def.colorHex;
-        int accentColor = def.accentHex;
-        if (h.isPlayer && world.profile != null) {
-            GameDefs.ShopSkinDef sk = world.profile.getEquippedSkinForHero(h.heroId);
-            if (sk != null) { mainColor = sk.colorOverride; accentColor = sk.accentOverride; }
-        }
-        boolean blue = "blue".equals(h.team);
-        boolean isTank = "bastion".equals(h.heroId);
-        boolean isMage = "lyra".equals(h.heroId);
-        boolean isArcher = "sylva".equals(h.heroId);
-
-        float t = isShowcase ? showcaseTime : world.time;
-        float sw = h.moving ? (float) Math.sin(h.walkPhase) : 0f;
-        float breathe = (float) Math.sin(t * 3.2f + h.uid) * 0.035f;
-        float atkP = h.attackAnim > 0 ? Math.min(1f, h.attackAnim / 0.34f) : 0f;
-        float atkSwing = (float) Math.sin(atkP * Math.PI);
-        float skMax = (h.skillAnimIdx == 2) ? 0.62f : 0.48f;
-        float skP = h.skillAnim > 0 ? Math.min(1f, h.skillAnim / skMax) : 0f;
-        float skArc = (float) Math.sin(skP * Math.PI);
-
-        float jumpH = 0f, spinAdd = 0f;
-        if (skP > 0) {
-            if ("valen".equals(h.heroId) && h.skillAnimIdx == 0) jumpH = skArc * 1.65f;
-            else if ("valen".equals(h.heroId) && h.skillAnimIdx == 1) spinAdd = (1f - skP) * 720f;
-            else if (isMage && h.skillAnimIdx == 2) jumpH = skArc * 1.15f;
-            else if (isTank && h.skillAnimIdx == 2) jumpH = skArc * 1.45f;
-        }
-
-        float deg = (float) Math.toDegrees(h.rotY) + spinAdd;
-        float rad = (float) Math.toRadians(deg);
-        float fx = (float) Math.sin(rad), fz = (float) Math.cos(rad);
-        float rx = fz, rz = -fx;
-        float baseY = 0.08f + Math.abs(sw) * 0.11f + (h.moving ? 0 : breathe) + jumpH;
-        float alpha = (h.inBush && h.isPlayer) ? 0.62f : 1f;
-
-        // Ground Shadow + Selection / Recall Ring
-        drawMesh(mDisc, h.x, 0.085f, h.z, 0, 0, 0, isTank ? 0.92f : 0.74f, 1, isTank ? 0.92f : 0.74f, 0x04070D, 0.44f, 0f);
-        if (!isShowcase) {
-            int ringCol = h.isPlayer ? 0xFACC15 : (blue ? 0x38BDF8 : 0xF87171);
-            drawMesh(mRing, h.x, 0.10f, h.z, 0, 0, 0, 1.12f, 1, 1.12f, ringCol, h.isPlayer ? 0.92f : 0.65f, 0.9f);
-            if (h.recallTimer > 0) {
-                drawMesh(mRing, h.x, 0.14f, h.z, 0, t * 180f, 0, 1.6f, 1, 1.6f, 0x38BDF8, 0.88f, 1f);
+            // Concealed enemy heroes turn faint ghost-like if far from player
+            float alpha = 1f;
+            if (h.concealTimer > 0f) {
+                if ("red".equals(h.team) && world.player != null && Math.hypot(h.x - world.player.x, h.z - world.player.z) > 7.5f) {
+                    continue; // Truly stealthed!
+                }
+                alpha = 0.48f;
+            } else if (h.inBush && h.isPlayer) {
+                alpha = 0.65f;
             }
-        }
 
-        // 1) Multi-Part Armored Legs (Thigh + Golden Knee Guard + Shin + Boot)
-        float legOff = isTank ? 0.28f : 0.21f;
-        float legW = isTank ? 0.27f : 0.21f;
-        float[] lSigns = {-1f, 1f};
-        for (int li = 0; li < 2; li++) {
-            float sgn = lSigns[li];
-            float stride = (li == 0 ? sw : -sw);
-            float lx = h.x + rx * (legOff * sgn) + fx * (stride * 0.24f);
-            float lz = h.z + rz * (legOff * sgn) + fz * (stride * 0.24f);
-            drawMesh(mCyl, lx, baseY + 0.56f, lz, stride * 32f, deg, 0, legW, 0.40f, legW, 0x162033, alpha, 0f);
-            drawMesh(mOcta, lx + fx * 0.10f, baseY + 0.39f, lz + fz * 0.10f, 0, deg, 0, legW * 0.95f, 0.18f, legW * 0.9f, accentColor, alpha, 0.2f);
-            drawMesh(mCyl, lx - fx * (stride * 0.06f), baseY + 0.22f, lz - fz * (stride * 0.06f), stride * 24f, deg, 0, legW * 1.05f, 0.36f, legW * 1.05f, mainColor, alpha, 0.08f);
-            drawMesh(mCube, lx + fx * 0.07f, baseY + 0.07f, lz + fz * 0.07f, 0, deg, 0, legW * 1.15f, 0.14f, legW * 1.55f, 0x0F172A, alpha, 0f);
-        }
+            int texId = getTex("hero_" + (h.archetype != null ? h.archetype : "fighter"));
+            int frame;
+            if (h.skillAnim > 0f) frame = 5;
+            else if (h.attackAnim > 0f) frame = 4;
+            else if (h.moving) frame = 2 + (((int) (h.walkPhase * 1.4f)) & 1);
+            else frame = ((int) (world.time * 2.5f + h.uid)) & 1;
 
-        // 2) Waist Belt + Battle Skirt / Armored Tassets + Sculpted V-Breastplate
-        float torsoTilt = (h.moving ? 10f : 0f) + atkSwing * 14f + ((skP > 0 && isTank && h.skillAnimIdx == 1) ? 24f : 0f);
-        drawMesh(mCyl, h.x, baseY + 0.80f, h.z, 0, deg, 0, isTank ? 0.88f : 0.66f, 0.16f, isTank ? 0.64f : 0.48f, accentColor, alpha, 0.2f);
-        if (isMage || isArcher) {
-            drawMesh(mTaper, h.x, baseY + 0.56f, h.z, 0, deg, 0, isMage ? 1.05f : 0.88f, 0.44f, isMage ? 0.92f : 0.74f, mainColor, alpha, 0.08f);
-        } else {
-            drawMesh(mCube, h.x + fx * (isTank ? 0.28f : 0.22f), baseY + 0.58f, h.z + fz * (isTank ? 0.28f : 0.22f), -8f, deg, 0, isTank ? 0.36f : 0.26f, 0.40f, 0.08f, mainColor, alpha, 0.1f);
-        }
-        drawMesh(mTaper, h.x, baseY + 1.20f, h.z, torsoTilt, deg, 0, isTank ? 1.12f : 0.84f, 0.74f, isTank ? 0.80f : 0.58f, mainColor, alpha, 0.12f);
-        drawMesh(mOcta, h.x + fx * (isTank ? 0.43f : 0.32f), baseY + 1.26f, h.z + fz * (isTank ? 0.43f : 0.32f), 0, deg, 0, 0.26f, 0.36f, 0.18f, isMage ? 0xFEF08A : 0x7DD3FC, alpha, 0.98f);
+            float hop = h.moving ? Math.abs((float) Math.sin(h.walkPhase)) * 0.14f : (float) Math.sin(world.time * 3f + h.uid) * 0.04f;
+            float jump = (h.skillAnim > 0f && h.skillAnimIdx == 2) ? (float) Math.sin(Math.min(1f, h.skillAnim / 0.55f) * Math.PI) * 0.85f : 0f;
+            float sz = "tank".equals(h.archetype) ? 2.95f : 2.65f;
+            float[] tint = getSkinTint(h.heroId, h.isPlayer, alpha);
+            if (h.concealTimer > 0f) { tint[0] *= 0.82f; tint[1] *= 0.76f; tint[2] = 1f; }
+            if (h.stunTimer > 0f) { tint[0] = 1f; tint[1] *= 0.88f; tint[2] *= 0.55f; }
 
-        // 3) Layered Pauldrons + Spikes
-        float sh = isTank ? 0.62f : 0.47f;
-        int shCol = isArcher ? 0xE2E8F0 : accentColor;
-        drawMesh(mSphere, h.x - rx * sh, baseY + 1.50f, h.z - rz * sh, 0, deg, 0, isTank ? 0.58f : 0.42f, isTank ? 0.48f : 0.36f, isTank ? 0.56f : 0.42f, shCol, alpha, 0.22f);
-        drawMesh(mSphere, h.x + rx * sh, baseY + 1.50f, h.z + rz * sh, 0, deg, 0, isTank ? 0.58f : 0.42f, isTank ? 0.48f : 0.36f, isTank ? 0.56f : 0.42f, shCol, alpha, 0.22f);
-        if (isTank || "valen".equals(h.heroId)) {
-            drawMesh(mCone, h.x - rx * (sh + 0.14f), baseY + 1.72f, h.z - rz * (sh + 0.14f), 0, deg, 28f, 0.16f, isTank ? 0.38f : 0.24f, 0.16f, accentColor, alpha, 0.3f);
-            drawMesh(mCone, h.x + rx * (sh + 0.14f), baseY + 1.72f, h.z + rz * (sh + 0.14f), 0, deg, -28f, 0.16f, isTank ? 0.38f : 0.24f, 0.16f, accentColor, alpha, 0.3f);
-        }
-
-        // 4) Flowing 2-Piece Hero Cape with Gold Trim
-        int capeCol = isTank ? 0x991B1C : (isMage ? 0x4C1D95 : (isArcher ? 0x0E7490 : (blue ? 0x1D4ED8 : 0xB91C1C)));
-        float capeFlap = 16f + (h.moving ? 20f : 0f) + Math.abs(sw) * 12f + (skP > 0 ? 18f : 0f);
-        drawMesh(mCube, h.x - fx * 0.35f, baseY + 1.06f, h.z - fz * 0.35f, capeFlap, deg, 0, isTank ? 0.90f : 0.70f, 1.12f, 0.06f, capeCol, alpha, 0.05f);
-        drawMesh(mCube, h.x - fx * 0.48f, baseY + 0.52f, h.z - fz * 0.48f, capeFlap + 8f, deg, 0, isTank ? 0.94f : 0.74f, 0.10f, 0.07f, accentColor, alpha, 0.35f);
-
-        // 5) Heroic Head, Glowing Eyes & Detailed Hair/Helm/Crown
-        drawMesh(mSphere, h.x, baseY + 1.84f, h.z, 0, deg, 0, 0.48f, 0.48f, 0.48f, isTank ? 0x1E293B : 0xFDE2C4, alpha, 0f);
-        int eyeCol = isMage ? 0xFDE047 : (isTank ? 0x38BDF8 : 0x7DD3FC);
-        drawMesh(mCube, h.x - rx * 0.09f + fx * 0.22f, baseY + 1.86f, h.z - rz * 0.09f + fz * 0.22f, 0, deg, 0, 0.08f, 0.04f, 0.06f, eyeCol, alpha, 1f);
-        drawMesh(mCube, h.x + rx * 0.09f + fx * 0.22f, baseY + 1.86f, h.z + rz * 0.09f + fz * 0.22f, 0, deg, 0, 0.08f, 0.04f, 0.06f, eyeCol, alpha, 1f);
-
-        if ("valen".equals(h.heroId)) {
-            drawMesh(mSphere, h.x - fx * 0.03f, baseY + 1.94f, h.z - fz * 0.03f, 0, deg, 0, 0.52f, 0.42f, 0.52f, 0xE2E8F0, alpha, 0.1f);
-            drawMesh(mCone, h.x, baseY + 2.18f, h.z, -14f, deg, 0, 0.42f, 0.36f, 0.42f, 0xE2E8F0, alpha, 0.12f);
-            drawMesh(mCone, h.x - rx * 0.18f, baseY + 2.12f, h.z - rz * 0.18f, -8f, deg, 28f, 0.22f, 0.30f, 0.22f, 0xE2E8F0, alpha, 0.12f);
-            drawMesh(mCone, h.x + rx * 0.18f, baseY + 2.12f, h.z + rz * 0.18f, -8f, deg, -28f, 0.22f, 0.30f, 0.22f, 0xE2E8F0, alpha, 0.12f);
-            drawMesh(mRing, h.x, baseY + 1.98f, h.z, 0, deg, 0, 0.26f, 1, 0.26f, accentColor, alpha, 0.4f);
-        } else if (isArcher) {
-            drawMesh(mSphere, h.x - fx * 0.05f, baseY + 1.90f, h.z - fz * 0.05f, 0, deg, 0, 0.58f, 0.54f, 0.58f, mainColor, alpha, 0.12f);
-            drawMesh(mCone, h.x - rx * 0.26f, baseY + 1.85f, h.z - rz * 0.26f, 0, deg, 72f, 0.08f, 0.22f, 0.08f, 0xFDE2C4, alpha, 0f);
-            drawMesh(mCone, h.x + rx * 0.26f, baseY + 1.85f, h.z + rz * 0.26f, 0, deg, -72f, 0.08f, 0.22f, 0.08f, 0xFDE2C4, alpha, 0f);
-            drawMesh(mCyl, h.x - rx * 0.22f - fx * 0.32f, baseY + 1.28f, h.z - rz * 0.22f - fz * 0.32f, 0, deg, 20f, 0.18f, 0.66f, 0.18f, 0x1E293B, alpha, 0f);
-        } else if (isMage) {
-            drawMesh(mSphere, h.x - fx * 0.03f, baseY + 1.90f, h.z - fz * 0.03f, 0, deg, 0, 0.52f, 0.48f, 0.52f, 0x3B0764, alpha, 0.08f);
-            drawMesh(mCone, h.x + fx * 0.12f, baseY + 2.18f, h.z + fz * 0.12f, 0, deg, 0, 0.28f, 0.36f, 0.28f, 0xFDE047, alpha, 0.85f);
-            drawMesh(mRing, h.x - fx * 0.38f, baseY + 1.66f, h.z - fz * 0.38f, 90f, deg, t * 120f, 0.72f, 1, 0.72f, 0xFEF08A, alpha, 0.95f);
-            drawMesh(mRing, h.x - fx * 0.38f, baseY + 1.66f, h.z - fz * 0.38f, 90f, deg, -t * 85f, 0.52f, 1, 0.52f, 0xC084FC, alpha, 0.95f);
-        } else {
-            drawMesh(mCyl, h.x, baseY + 1.88f, h.z, 0, deg, 0, 0.56f, 0.46f, 0.56f, accentColor, alpha, 0.22f);
-            drawMesh(mCube, h.x, baseY + 2.18f, h.z, 0, deg, 0, 0.12f, 0.28f, 0.46f, 0xDC2626, alpha, 0.15f);
-            drawMesh(mCube, h.x - rx * 0.32f, baseY + 1.98f, h.z - rz * 0.32f, 0, deg, 28f, 0.18f, 0.26f, 0.06f, accentColor, alpha, 0.35f);
-            drawMesh(mCube, h.x + rx * 0.32f, baseY + 1.98f, h.z + rz * 0.32f, 0, deg, -28f, 0.18f, 0.26f, 0.06f, accentColor, alpha, 0.35f);
-        }
-
-        // 6) Articulated Arms + Gauntlets + Detailed Signature Weapons
-        float rArmX = h.x + rx * (sh + 0.06f) + fx * (0.16f + atkSwing * 0.22f);
-        float rArmZ = h.z + rz * (sh + 0.06f) + fz * (0.16f + atkSwing * 0.22f);
-        float lArmX = h.x - rx * (sh + 0.06f) + fx * (0.16f - sw * 0.14f);
-        float lArmZ = h.z - rz * (sh + 0.06f) + fz * (0.16f - sw * 0.14f);
-        drawMesh(mCyl, rArmX, baseY + 1.18f, rArmZ, -22f - atkSwing * 45f, deg, 0, 0.20f, 0.62f, 0.20f, accentColor, alpha, 0.12f);
-        drawMesh(mCyl, lArmX, baseY + 1.18f, lArmZ, isArcher ? -62f : -18f, deg, 0, 0.20f, 0.62f, 0.20f, accentColor, alpha, 0.12f);
-
-        float weapX = h.x + rx * (sh + 0.12f) + fx * (0.38f + atkSwing * 0.45f);
-        float weapZ = h.z + rz * (sh + 0.12f) + fz * (0.38f + atkSwing * 0.45f);
-        if ("valen".equals(h.heroId)) {
-            float pitch = atkP > 0 ? (-65f + (1f - atkP) * 155f) : 42f;
-            drawMesh(mCube, weapX, baseY + 1.40f, weapZ, pitch, deg, 0, 0.20f, 2.05f, 0.07f, 0x7DD3FC, alpha, 0.98f);
-            drawMesh(mCube, weapX, baseY + 1.02f, weapZ, pitch, deg, 0, 0.56f, 0.11f, 0.14f, accentColor, alpha, 0.4f);
-            drawMesh(mOcta, weapX, baseY + 0.72f, weapZ, 0, deg, 0, 0.16f, 0.16f, 0.16f, 0xFDE047, alpha, 0.95f);
-        } else if (isArcher) {
-            float bowX = h.x - rx * (sh + 0.1f) + fx * 0.56f;
-            float bowZ = h.z - rz * (sh + 0.1f) + fz * 0.56f;
-            drawMesh(mArc, bowX, baseY + 1.26f, bowZ, 90f, deg + 90f, 0, 0.68f, 1, 0.68f, 0x38BDF8, alpha, 0.95f);
-            drawMesh(mCyl, bowX + fx * 0.15f, baseY + 1.26f, bowZ + fz * 0.15f, 90f, deg, 0, 0.05f, 0.95f, 0.05f, 0xE0F2FE, alpha, 1f);
-        } else if (isMage) {
-            float lift = (skP > 0 && h.skillAnimIdx == 2) ? 0.55f : atkSwing * 0.35f;
-            drawMesh(mCyl, weapX, baseY + 1.28f + lift, weapZ, 18f, deg, 0, 0.09f, 2.1f, 0.09f, accentColor, alpha, 0.45f);
-            drawMesh(mOcta, weapX + fx * 0.26f, baseY + 2.30f + lift, weapZ + fz * 0.26f, 0, t * 180f, 0, 0.44f, 0.44f, 0.44f, 0xFDE047, alpha, 1f);
-            drawMesh(mOcta, lArmX + fx * 0.26f, baseY + 1.05f, lArmZ + fz * 0.26f, 0, -t * 160f, 0, 0.28f, 0.28f, 0.28f, 0x7DD3FC, alpha, 1f);
-        } else {
-            float pitch = atkP > 0 ? (-70f + (1f - atkP) * 155f) : 38f;
-            drawMesh(mCyl, weapX, baseY + 1.25f, weapZ, pitch, deg, 0, 0.11f, 1.42f, 0.11f, 0x334155, alpha, 0f);
-            drawMesh(mCube, weapX + fx * 0.36f, baseY + 1.68f - atkSwing * 0.45f, weapZ + fz * 0.36f, pitch, deg, 0, 0.50f, 0.48f, 0.76f, accentColor, alpha, 0.45f);
-            float shX = h.x - rx * (sh + 0.08f) + fx * 0.50f;
-            float shZ = h.z - rz * (sh + 0.08f) + fz * 0.50f;
-            drawMesh(mCube, shX, baseY + 1.16f, shZ, 0, deg, 0, 0.90f, 1.28f, 0.14f, mainColor, alpha, 0.15f);
-            drawMesh(mOcta, shX + fx * 0.12f, baseY + 1.18f, shZ + fz * 0.12f, 0, deg, 0, 0.34f, 0.44f, 0.18f, 0xFEF08A, alpha, 0.95f);
+            drawBillboard(texId, h.x, 0.09f + hop + jump, h.z, sz, sz, frame, 6, h.facingLeft, camX, camZ, -22f, tint[0], tint[1], tint[2], tint[3]);
         }
     }
 
+    /* ==================== AIM, PROJECTILES & VFX ==================== */
     private void drawAimIndicator() {
         if (!world.aimActive || world.player == null || !world.player.alive) return;
         GameWorld.Hero p = world.player;
@@ -532,7 +504,8 @@ public final class MobaRenderer implements GLSurfaceView.Renderer {
 
     private void drawProjectiles() {
         for (GameWorld.Projectile p : world.projectiles) {
-            float sz = p.isOrb ? 0.95f : (p.truePierce ? 0.85f : 0.52f);
+            boolean isTrue = p.dmgType == DamageCalculator.DamageType.TRUE;
+            float sz = p.isOrb ? 0.95f : (isTrue ? 0.85f : 0.52f);
             drawMesh(p.isOrb ? mOcta : mSphere, p.x, p.y, p.z, 0, world.time * 280f, 0, sz, sz, sz, p.hexColor, 1f, 1f);
             if (p.isOrb) drawMesh(mRing, p.x, p.y, p.z, world.time * 200f, world.time * 180f, 0, 0.72f, 1, 0.72f, 0xC084FC, 0.9f, 1f);
         }
@@ -596,17 +569,17 @@ public final class MobaRenderer implements GLSurfaceView.Renderer {
         float[] pt = new float[3];
         for (GameWorld.Hero h : world.heroes) {
             if (!h.alive) { h.onScreen = false; continue; }
-            projectPoint(h.x, "bastion".equals(h.heroId) ? 3.1f : 2.85f, h.z, pt);
+            projectPoint(h.x, "tank".equals(h.archetype) ? 3.25f : 2.95f, h.z, pt);
             h.screenX = pt[0]; h.screenY = pt[1]; h.onScreen = pt[2] > 0.5f;
         }
         for (GameWorld.Minion m : world.minions) {
             if (!m.alive) { m.onScreen = false; continue; }
-            projectPoint(m.x, 1.75f, m.z, pt);
+            projectPoint(m.x, m.isSiege ? 2.15f : 1.85f, m.z, pt);
             m.screenX = pt[0]; m.screenY = pt[1]; m.onScreen = pt[2] > 0.5f;
         }
         for (GameWorld.Turret t : world.turrets) {
             if (!t.alive) { t.onScreen = false; continue; }
-            projectPoint(t.x, t.nexus ? 6.2f : 5.4f, t.z, pt);
+            projectPoint(t.x, t.nexus ? 6.2f : 5.45f, t.z, pt);
             t.screenX = pt[0]; t.screenY = pt[1]; t.onScreen = pt[2] > 0.5f;
         }
         for (GameWorld.JungleMob j : world.jungle) {

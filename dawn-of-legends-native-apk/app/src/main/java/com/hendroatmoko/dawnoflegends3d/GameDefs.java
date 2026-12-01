@@ -153,10 +153,12 @@ public final class GameDefs {
     };
 
     public static final ShopSkinDef[] SHOP_SKINS = {
-            new ShopSkinDef("skin_valen_flame", "valen", "Valen — Ascendant Flame", "EPIC", "Zirah merah-emas menyala dengan pedang api legendaris.", 1200, 0, 0xDC2626, 0xFDE047),
+            new ShopSkinDef("skin_valen_flame", "valen", "Valen — Ascendant Flame", "EPIC", "Gauntlet api merah-emas menyala dengan aura petarung legendaris.", 1200, 0, 0xDC2626, 0xFDE047),
             new ShopSkinDef("skin_sylva_star", "sylva", "Sylva — Starlight Blossom", "SPECIAL", "Busur cahaya galaksi ungu-pink berkilau.", 1200, 0, 0xEC4899, 0xFDE047),
-            new ShopSkinDef("skin_lyra_cyber", "lyra", "Lyra — Storm Empress", "COLLECTOR", "Jubah badai biru neon dengan mahkota petir kristal.", 0, 40, 0x0284C7, 0x38BDF8),
-            new ShopSkinDef("skin_bastion_obsidian", "bastion", "Bastion — Dark Paladin", "ELITE", "Zirah obsidian gelap & perisai matahari menyala.", 950, 0, 0x1E293B, 0xF59E0B)
+            new ShopSkinDef("skin_lyra_cyber", "lyra", "Lyra — Storm Empress", "COLLECTOR", "Jubah badai biru neon dengan orb petir kristal.", 0, 40, 0x0284C7, 0x38BDF8),
+            new ShopSkinDef("skin_bastion_obsidian", "bastion", "Bastion — Dark Paladin", "ELITE", "Zirah obsidian gelap & perisai matahari menyala.", 950, 0, 0x1E293B, 0xF59E0B),
+            new ShopSkinDef("skin_kael_crimson", "kael", "Kael — Blood Phantom", "EPIC", "Jubah bayangan merah darah dengan belati neon berkilau.", 1350, 0, 0xBE123C, 0xFB7185),
+            new ShopSkinDef("skin_aurelia_seraph", "aurelia", "Aurelia — Solar Seraphim", "SPECIAL", "Sayap emas suci dengan halo cahaya penyembuh abadi.", 0, 35, 0xF59E0B, 0xFEF08A)
     };
 
     public static final RewardMissionDef[] REWARD_MISSIONS = {
